@@ -18,6 +18,48 @@ public final class Opt6Geometry {
     private static final boolean COMPACT = !Boolean.getBoolean("htltacz.disableOpt8")
         && !Boolean.getBoolean("htltacz.disableOpt7") && !Boolean.getBoolean("htltacz.wideModelText");
     private static final boolean ANIMATION = !Boolean.getBoolean("htltacz.stockAnimationJson");
+    // Resolve known shot classes once on TaCZ's existing preload worker.
+    // Loading is optional and does not execute the classes' initializers.
+    private static final java.util.concurrent.atomic.AtomicBoolean NEED_SHOT_CLASSES =
+        new java.util.concurrent.atomic.AtomicBoolean(!Boolean.getBoolean("htltacz.disableOpt10")
+            && !Boolean.getBoolean("htltacz.disableOpt9"));
+    private static void prepareShotClasses() {
+        if(!NEED_SHOT_CLASSES.get() ||
+                !"tacz-client-asset-preload".equals(Thread.currentThread().getName()) ||
+                !NEED_SHOT_CLASSES.compareAndSet(true,false))return;
+        ClassLoader loader=Opt6Geometry.class.getClassLoader();
+        for(String name:new String[]{
+            "com.tacz.guns.client.particle.MuzzleParticleManager$MuzzleAttachmentEffect",
+            "com.tacz.guns.client.particle.MuzzleParticleManager$MuzzleShot",
+            "com.tacz.guns.resource.pojo.data.SmokeDirectionData",
+            "com.tacz.guns.client.particle.MuzzleParticleManager$PendingShoot",
+            "com.htl.taczaddon.lib.client.SustainedFire$Pulse",
+            "com.htl.taczaddon.lib.client.CarAds$Trigger",
+            "com.htl.taczaddon.recoil.ApexRecoil$Pulse",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.data.component.lifetime.EmitterLifetimeOnce$Runtime",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.data.component.rate.EmitterRateInstant$Runtime",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.data.component.EmitterLifetimeEvents",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.data.component.ParticleExpireIfInBlocks",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.data.component.ParticleExpireIfNotInBlocks",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.world.MolangWorldParticleRenderType",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.render.ParticleRenderer",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.render.ParticleRenderer$1",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.render.BillboardHelper",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.render.BillboardTransforms",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.render.BillboardHelper$1",
+            "com.tacz.guns.client.particle.AmmoParticleSpawner",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.world.MolangWorldParticleRenderType$1",
+            "com.github.mcmodderanchor.simplebedrockmodel.v1.particle.world.SnowStormParticle$1",
+            "com.htl.taczaddon.lib.client.CarAds$EarlyShot",
+            "com.htl.taczaddon.lib.client.ArsenalShotClock$Pending"
+        }) {
+            try {Class.forName(name,false,loader);}
+            catch(ClassNotFoundException | LinkageError | RuntimeException unavailable){
+                // Optional optimization. Do not replace the normal runtime path.
+            }
+        }
+    }
+
     private final int size, indexLimit;
     private final String checksum;
     private final int[] segments;
@@ -69,7 +111,11 @@ public final class Opt6Geometry {
         int extra=source.read(scratch,0,1);
         // The byte[] overload is specialized from the char[] decoder by build.py.
         if(extra<0 && verified(data)) {
-            try {return segments==null ? Opt9Animation.read(data) : assemble(data);} catch(RuntimeException unsupported) {
+            try {
+                JsonElement result=segments==null ? Opt9Animation.read(data) : assemble(data);
+                if(fallback==null && segments!=null)prepareShotClasses();
+                return result;
+            } catch(RuntimeException unsupported) {
                 // A different Gson implementation may reject a sized shape.
             }
         }

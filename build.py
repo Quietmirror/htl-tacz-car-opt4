@@ -1,4 +1,4 @@
-"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt9。"""
+"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt10。"""
 import argparse
 from hashlib import file_digest
 import os
@@ -182,7 +182,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="上游原始交接 ZIP 或内层 mrpack")
     parser.add_argument("--jdk", type=Path, default=os.getenv("JAVA_HOME"), help="JDK 21 根目录")
-    parser.add_argument("--out", type=Path, default=Path("Opt9-out"), help="输出到新目录")
+    parser.add_argument("--out", type=Path, default=Path("Opt10-out"), help="输出到新目录")
     parser.add_argument("--jar-only", action="store_true", help="仅生成主 JAR")
     deps = parser.add_mutually_exclusive_group(required=True)
     deps.add_argument("--fetch-deps", action="store_true", help="下载并校验 5 项依赖")
@@ -190,12 +190,12 @@ def main():
     args = parser.parse_args()
     dest = args.out.absolute()
     require(not dest.exists() and not dest.is_symlink(), "输出目录已存在，请用 --out 指定新目录")
-    with tempfile.TemporaryDirectory(prefix="opt9-") as temp:
+    with tempfile.TemporaryDirectory(prefix="opt10-") as temp:
         wd = Path(temp).resolve()
         client, raw = prepare(args.source, wd)
         jar = compile_patch(args, wd, client, raw)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt9-") as stage:
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt10-") as stage:
             folder = Path(stage) / "result"
             (folder / "mods").mkdir(parents=True)
             (folder / JAR).write_bytes(jar)
