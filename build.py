@@ -1,9 +1,6 @@
-"""Build a local Opt4 update from an untouched 0.1.15 Full ZIP."""
-
+"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt5。"""
 import argparse
-import hashlib
-import io
-import json
+from hashlib import file_digest
 import os
 from pathlib import Path
 import shutil
@@ -11,44 +8,57 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZipFile, BadZipFile
 
-from compile_api import signatures
+from bundle import (JAR, JAR_SHA, CLIENT, CLIENT_SHA, TARGET, digest, hashfile,
+                    make_jar, make_pack, require)
+from catalog import generate
 
 ROOT = Path(__file__).resolve().parent
-FULL_SHA256 = "0de40a9a078a7cfcb1c3e7a40f29a949718b50ecafd23628ac4a8c2caceebbe1"
-MAIN_SHA256 = "2f28f3be15a8993ad7f1f9369bbeb44234508748189e913a075cdbb3014721c1"
-MAIN = "mods/Apex-Legends-Arsenal-0.1.15+mc1.21.1-neoforge.jar"
-DISPLAY = "tacz/htl_arms/assets/htl_arms/display/guns/"
-GUNS = ("car", "flatline", "nemesis", "r99", "volt")
-ZIP_DATE = (2026, 12, 27, 0, 0, 0)
-ASM_VERSION = "9.9"
-ASM_SHA256 = {
+HANDOFF_SHA = "4e72a550e3971c26756578583d02e181d336363dc40780da1856c53248afebd1"
+ASM = {
     "asm": "03d99a74ad1ee5c71334ef67437f4ef4fe3488caa7c96d8645abc73c8e2017d4",
     "asm-tree": "42178f3775c9c63f9e5e1446747d29b4eca4d91bd6e75e5c43cfa372a47d38c6",
     "asm-analysis": "6a15d28e8bd29ba4fd5bca4baf9b50e8fba2d7b51fbf78cfa0c875a7214c678b",
+    "asm-commons": "db2f6f26150bbe7c126606b4a1151836bcc22a1e05a423b3585698bece995ff8",
 }
-PREFIX = "com/htl/taczaddon/"
-CHANGED = {PREFIX + path + ".class" for path in (
-    "client/ArsenalType", "lib/client/ArsenalLightPatch", "lib/client/HotbarTextures",
-    "lib/client/GunFx", "mixin/BedrockGunModelMixin", "mixin/HtlMixinPlugin",
-    "skin/client/ClientSkins",
-)}
-ADDED = {PREFIX + "lib/client/IndexedMesh" + suffix + ".class"
-         for suffix in ("", "$Plan", "$Ticket", "$Cache")}
+DEPENDENCIES = {f"org/ow2/asm/{key}/9.9/{key}-9.9.jar": value for key, value in ASM.items()}
+DEPENDENCIES["com/google/code/gson/gson/2.10.1/gson-2.10.1.jar"] = (
+    "4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593"
+)
+# 仅用于 javac 类型检查。占位接口不会打入结果。
+API = """package com.mojang.blaze3d.vertex;
+public interface VertexConsumer {
+    void addVertex(float x, float y, float z, int color, float u, float v,
+                   int overlay, int light, float nx, float ny, float nz);
+}
+"""
 
 
-def check(condition, message):
-    if not condition:
-        raise ValueError(message)
+def prepare(source, wd):
+    client = wd / CLIENT
+    print("核对上游原始文件", flush=True)
+    with source.open("rb") as f:
+        h = file_digest(f, "sha256").hexdigest()
+        f.seek(0)
+        with client.open("xb") as output:
+            if h == HANDOFF_SHA:
+                with ZipFile(f) as z, z.open("client/" + CLIENT) as inner:
+                    shutil.copyfileobj(inner, output, 1024 * 1024)
+            elif h == CLIENT_SHA:
+                shutil.copyfileobj(f, output, 1024 * 1024)
+            else:
+                raise ValueError("请提供上游 0.1.16 原始交接 ZIP 或其中的原始 mrpack。实际 SHA-256 为 " + h)
+    require(hashfile(client) == CLIENT_SHA, "内层客户端校验失败")
+    with ZipFile(client) as z:
+        raw = z.read("overrides/" + JAR)
+    require(digest(raw) == JAR_SHA, "上游主 JAR 校验失败")
+    return client, raw
 
 
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def fetch_dependency(url):
-    # Use the Windows certificate store when the system curl is available.
+def download(relative):
+    url = "https://repo.maven.apache.org/maven2/" + relative
+    print("下载并校验", Path(relative).name, flush=True)
     if os.name == "nt" and os.getenv("SystemRoot"):
         curl = Path(os.environ["SystemRoot"]) / "System32" / "curl.exe"
         if curl.is_file():
@@ -60,141 +70,90 @@ def fetch_dependency(url):
         return response.read(2 * 1024 * 1024)
 
 
-def inputs(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-        check(digest.hexdigest() == FULL_SHA256,
-              f"输入包不匹配。需要上游 0.1.15 Full.zip，实际 SHA-256 为 {digest.hexdigest()}")
-        stream.seek(0)
-        with ZipFile(stream) as src:
-            original = src.read(MAIN)
-            check(sha256(original) == MAIN_SHA256, "主 JAR 版本不匹配")
-            configs = {}
-            for gun in GUNS:
-                name = DISPLAY + gun + "_display.json"
-                raw = src.read(name)
-                obj = json.loads(raw)
-                check(raw.startswith(b"{") and "model_type" not in obj, f"显示结构不匹配 {name}")
-                configs[name] = b'{"model_type":"mesh",' + raw[1:]
-                check(json.loads(configs[name]) == dict(obj, model_type="mesh"), name)
-    return original, configs
-
-
-def dependencies(folder, tmp):
+def classpath(folder, wd):
     result = []
-    for artifact, expected in ASM_SHA256.items():
-        filename = f"{artifact}-{ASM_VERSION}.jar"
-        relative = f"org/ow2/asm/{artifact}/{ASM_VERSION}/{filename}"
+    for relative, expected in DEPENDENCIES.items():
+        name = Path(relative).name
         if folder:
-            source = folder / filename
-            if not source.is_file():
-                source = folder / relative
-            data = source.read_bytes()
+            src = folder / name
+            if not src.is_file():
+                src = folder / relative
+            data = src.read_bytes()
         else:
-            url = f"https://repo.maven.apache.org/maven2/{relative}"
-            print("获取构建依赖", filename, flush=True)
-            data = fetch_dependency(url)
-        check(sha256(data) == expected, f"ASM 文件校验失败 {filename}")
-        target = tmp / filename
-        target.write_bytes(data)
-        result.append(str(target))
+            data = download(relative)
+        require(digest(data) == expected, "依赖校验失败 " + name)
+        path = wd / name
+        path.write_bytes(data)
+        result.append(str(path))
     return os.pathsep.join(result)
 
 
-def compiler_tools(home):
-    if home:
-        exe = ".exe" if os.name == "nt" else ""
-        javac = home / "bin" / ("javac" + exe)
-        java = home / "bin" / ("java" + exe)
-        check(javac.is_file() and java.is_file(), "请将 --jdk 指向 JDK 根目录，目录下应有 bin/javac 及 bin/java")
-    else:
-        javac, java = shutil.which("javac"), shutil.which("java")
-        check(javac and java, "找不到 javac 或 java，请使用 --jdk 指定 JDK 21")
-    return str(javac), str(java)
+def compile_patch(args, wd, client, raw):
+    def tool(name):
+        if args.jdk:
+            path = args.jdk.resolve() / "bin" / (name + (".exe" if os.name == "nt" else ""))
+        else:
+            path = shutil.which(name)
+        require(path and Path(path).is_file(), "找不到 " + name + "，请用 --jdk 指定 JDK 21 根目录")
+        return str(path)
 
-
-def transform(tmp, original, cp, home):
-    javac, java = compiler_tools(home)
-    flags = [javac, "-proc:none", "-encoding", "UTF-8", "-source", "21", "-target", "21"]
-    stub_dir = tmp / "api"
-    out = tmp / "work/classes"
-    incoming = tmp / "original.jar"
-    incoming.write_bytes(original)
-    api = signatures(tmp / "signatures")
-    subprocess.run([*flags, "-cp", cp, "-d", stub_dir, *api], cwd=tmp, check=True)
-    patches = sorted((ROOT / "patch").glob("*.java"))
-    subprocess.run([*flags, "-cp", str(stub_dir) + os.pathsep + cp, "-d", out, *patches],
-                   cwd=tmp, check=True)
-    # The input mod is a ZIP data source. It is never on the Java classpath.
-    subprocess.run([java, "-Xverify:all", "-cp", str(out) + os.pathsep + cp, "Build", incoming],
-                   cwd=tmp, check=True)
-    changed = tmp / "work/changed"
-    files = {p.relative_to(changed).as_posix(): p.read_bytes() for p in changed.rglob("*.class")}
-    check(set(files) == CHANGED | ADDED, "输出类清单不匹配")
-    check(all(b[:8] == bytes.fromhex("cafebabe00000041") for b in files.values()),
-          "补丁包含非 Java 21 字节码")
-    return files
-
-
-def make_jar(original, files):
-    buffer = io.BytesIO()
-    with ZipFile(io.BytesIO(original)) as src, ZipFile(buffer, "w") as dst:
-        names = src.namelist()
-        check(len(names) == len(set(names)) == 331, "原始 JAR 条目不匹配")
-        check(not any(n.upper().endswith((".SF", ".RSA", ".DSA", ".EC")) for n in names),
-              "当前补丁不处理签名 JAR")
-        for info in src.infolist():
-            data = files[info.filename] if info.filename in CHANGED else src.read(info)
-            dst.writestr(info, data)
-        for name in sorted(ADDED):
-            dst.writestr(ZipInfo(name, ZIP_DATE), files[name], compress_type=ZIP_DEFLATED)
-    result = buffer.getvalue()
-    with ZipFile(io.BytesIO(original)) as src, ZipFile(io.BytesIO(result)) as rebuilt:
-        check(rebuilt.namelist() == names + sorted(ADDED), "构建后条目清单不匹配")
-        diff = {name for name in names if rebuilt.read(name) != src.read(name)}
-        check(diff == CHANGED, "修改了预期以外的原包条目")
-        check(all(rebuilt.read(name) == data for name, data in files.items()), "JAR 回读失败")
-    return result
+    javac, java = tool("javac"), tool("java")
+    cp = classpath(args.libraries, wd)
+    build = wd / "build"
+    build.mkdir()
+    shapes = build / "Opt5Shapes.java"
+    api = build / "VertexConsumer.java"
+    api.write_text(API, encoding="utf-8")
+    print("核对网格并生成筛选条件", flush=True)
+    generate(client, shapes)
+    original = wd / "original.jar"
+    original.write_bytes(raw)
+    scripts = [ROOT / "patch" / (name + ".java")
+               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Weave")]
+    classes = build / "classes"
+    subprocess.run([javac, "-proc:none", "-encoding", "UTF-8", "-source", "21", "-target", "21",
+                    "-cp", cp, "-d", classes, *scripts, shapes, api], cwd=wd, check=True)
+    # Read the original mod strictly as data. It is not on the Java classpath.
+    subprocess.run([java, "-Xmx192m", "-Xverify:all", "-cp", str(classes) + os.pathsep + cp,
+                    "Weave", original], cwd=wd, check=True)
+    return make_jar(raw, build / "overlay")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("full", type=Path, help="上游原版 Full.zip")
-    parser.add_argument("--jdk", type=Path, default=os.environ.get("JAVA_HOME"), help="JDK 21 根目录")
-    parser.add_argument("--out", type=Path, default=Path("Apex-Legends-Arsenal-0.1.15-Opt4-Update.zip"),
-                        help="新建的增量包路径")
+    parser.add_argument("source", type=Path, help="上游原始交接 ZIP 或内层 mrpack")
+    parser.add_argument("--jdk", type=Path, default=os.getenv("JAVA_HOME"), help="JDK 21 根目录")
+    parser.add_argument("--out", type=Path, default=Path("Opt5-out"), help="输出到新目录")
+    parser.add_argument("--jar-only", action="store_true", help="仅生成主 JAR")
     deps = parser.add_mutually_exclusive_group(required=True)
-    deps.add_argument("--fetch-asm", action="store_true", help="从 Maven Central 下载并校验 ASM 9.9")
-    deps.add_argument("--asm-dir", type=Path, help="已有的 ASM JAR 所在目录或 Maven 本地仓库根目录")
+    deps.add_argument("--fetch-deps", action="store_true", help="下载并校验 5 项依赖")
+    deps.add_argument("--libraries", type=Path, help="本地依赖目录，支持 Maven 布局或平铺")
     args = parser.parse_args()
-    check(not args.out.exists(), "输出文件已存在。请使用 --out 选择另一个路径。")
-    print("核对上游完整包", flush=True)
-    original, payloads = inputs(args.full)
-    with tempfile.TemporaryDirectory(prefix="opt4-") as td:
-        tmp = Path(td)
-        cp = dependencies(args.asm_dir, tmp)
-        home = args.jdk.resolve() if args.jdk else None
-        files = transform(tmp, original, cp, home)
-        payloads[MAIN] = make_jar(original, files)
-    buf = io.BytesIO()
-    with ZipFile(buf, "w") as out:
-        for name, data in payloads.items():
-            out.writestr(ZipInfo(name, ZIP_DATE), data, compress_type=ZIP_DEFLATED)
-    with ZipFile(io.BytesIO(buf.getvalue())) as out:
-        check(set(out.namelist()) == set(payloads) and len(out.namelist()) == 6, "更新包清单错误")
-        check(all(out.read(name) == data for name, data in payloads.items()), "更新包回读失败")
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("xb") as f:
-        f.write(buf.getvalue())
-    print(f"已生成 {args.out.resolve()}")
-    print("主 JAR SHA-256", sha256(payloads[MAIN]))
-    print("增量包 SHA-256", sha256(buf.getvalue()))
+    dest = args.out.absolute()
+    require(not dest.exists() and not dest.is_symlink(), "输出目录已存在，请用 --out 指定新目录")
+    with tempfile.TemporaryDirectory(prefix="opt5-") as temp:
+        wd = Path(temp).resolve()
+        client, raw = prepare(args.source, wd)
+        jar = compile_patch(args, wd, client, raw)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt5-") as stage:
+            folder = Path(stage) / "result"
+            (folder / "mods").mkdir(parents=True)
+            (folder / JAR).write_bytes(jar)
+            require((folder / JAR).read_bytes() == jar, "主 JAR 回读失败")
+            if not args.jar_only:
+                print("打包并检查 1,827 条文件记录", flush=True)
+                make_pack(client, folder / TARGET, jar)
+            require(not dest.exists() and not dest.is_symlink(), "输出目录已存在")
+            folder.rename(dest)
+    print("输出目录", dest)
+    print("主 JAR SHA-256", digest(jar))
+    if not args.jar_only:
+        print("客户端 SHA-256", hashfile(dest / TARGET))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, BadZipFile, KeyError, subprocess.CalledProcessError) as err:
-        sys.exit(f"构建未完成。{err}")
+    except (OSError, ValueError, KeyError, BadZipFile, subprocess.CalledProcessError) as error:
+        sys.exit(f"构建未完成。{error}")

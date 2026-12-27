@@ -1,0 +1,130 @@
+"""从已校验的上游客户端构建并回读验证 Opt5 成品。"""
+from copy import copy
+from hashlib import file_digest, sha256
+from io import BytesIO
+import json
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+JAR = "mods/Apex-Legends-Arsenal-0.1.16+mc1.21.1-neoforge.jar"
+CLIENT = "Arsenal-0.1.16-Opt4-Client.mrpack"
+TARGET = "Arsenal-0.1.16-Opt5-Client.mrpack"
+CLIENT_SHA = "d0681964e5d826b3c150887dfe4e76ab29bf3bb8b41659f90ea01aec33ebdb23"
+JAR_SHA = "b2eaa6a38c53be1fd4a71bbc21ea7c9a9a59e5ab659390e794f103b5edc4a1cd"
+STAMP = (2026, 12, 27, 0, 0, 0)
+PREFIX = "com/htl/taczaddon/"
+EXISTING = {PREFIX + k + ".class" for k in (
+    "mixin/HtlMixinPlugin", "lib/client/IndexedMesh",
+    "lib/client/IndexedMesh$Plan", "lib/client/IndexedMesh$Cache",
+)}
+ADDED = {PREFIX + "lib/client/" + k + ".class" for k in (
+    "Opt5Bake", "Opt5Bake$Pool", "Opt5Shapes",
+)}
+NOTE = "META-INF/arsenal-opt5.txt"
+MANIFEST = "META-INF/MANIFEST.MF"
+INSTALL = "Arsenal-Info/INSTALL.txt"
+SUMS = "Arsenal-Info/SHA256SUMS.txt"
+MARK = b'Opt5-local based on 0.1.16 Opt4\nStatic mesh bake, weak component pooling, compact indices and debug-label layout fix.\n-Dhtltacz.disableOpt5=true restores the upstream Opt4 path.\nOriginal Opt4 attribution is in META-INF/arsenal-opt4.txt.\n'
+
+INSTALL_TEXT = """Apex Legends Arsenal 0.1.16 · Opt5 本地优化测试版
+
+Minecraft Java 1.21.1 / NeoForge 21.1.268 / 64 位 Java 21
+以 0.1.16 Opt4 交接客户端为基础。保留上游 8 把枪、76 件皮肤、1,809 份枪包文件和另外 10 个依赖。模组 ID、内部版本号和网络协议沿用 0.1.16。
+
+新安装
+在支持 mrpack 的启动器中选择导入本地整合包，新建独立客户端实例。不要将 mrpack 当作模组放进 mods，不要混入 0.1.15 的主 JAR、资源或旧增量包。启动器、Java、游戏本体和 NeoForge 不在包内。
+
+已有上游 0.1.16 Opt4 客户端
+完全退出游戏。将原来的主 JAR 备份到实例外，用本版的同名 JAR 替换。只留一个主模组，保留 0.1.16 枪包、Core 0.1.1、Arsenal Acoustics 0.1.4 和其他配套依赖。不同版本请使用新实例。
+
+排查与回退
+遇到显示异常，可在该实例的 JVM 参数中添加 -Dhtltacz.disableOpt5=true 后重启，恢复上游 Opt4 的处理路径。
+只关闭静态烘焙数组共享用 -Dhtltacz.uniqueBakes=true。只恢复宽索引用 -Dhtltacz.wideIndices=true。
+移除对应参数并重启即可恢复默认行为。完全回退请退出游戏，恢复原主 JAR 或切回原实例。
+
+本版只做离线验证，未启动游戏。光影、帧时间、操作手感、声音回放与联机均待实机验证。请勿把整套客户端组件装到专服。
+上游项目 https://github.com/ht1580/htl-tacz-car/releases/tag/v0.1.16-arsenal-neo121-full
+原 Opt4 补丁 https://github.com/Quietmirror/htl-tacz-car-opt4/tree/95420b751d0aced4322e713e70c6576663e5fb83
+这是个人非商业社区模组的本地改版。非 EA / Respawn 官方产品。各项权利、署名和许可见原作者说明、NOTICES.txt 和各组件内的许可文件。
+"""
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def hashfile(path):
+    with path.open("rb") as f:
+        return file_digest(f, "sha256").hexdigest()
+
+
+def make_jar(before, overlay):
+    require(digest(before) == JAR_SHA, "主 JAR 版本不匹配")
+    files = {p.relative_to(overlay).as_posix(): p.read_bytes() for p in overlay.rglob("*.class")}
+    require(set(files) == ADDED | EXISTING, "补丁类清单不符")
+    require(all(b[:8] == bytes.fromhex("cafebabe00000041") for b in files.values()),
+            "补丁必须使用 Java 21 字节码")
+    buf = BytesIO()
+    with ZipFile(BytesIO(before)) as src, ZipFile(buf, "w") as dst:
+        require(not any(k.upper().endswith((".SF", ".RSA", ".DSA", ".EC")) for k in src.namelist()),
+                "本补丁不处理签名 JAR")
+        for info in src.infolist():
+            name = info.filename
+            data = files[name] if name in EXISTING else src.read(info)
+            if name == MANIFEST:
+                data = data.replace(b"Arsenal-Client-Patch: Opt4-95420b7",
+                                    b"Arsenal-Client-Patch: Opt5-local\r\nArsenal-Base-Patch: Opt4-95420b7")
+            dst.writestr(copy(info), data)
+        for name in sorted(ADDED | {NOTE}):
+            dst.writestr(ZipInfo(name, STAMP), MARK if name == NOTE else files[name],
+                         compress_type=ZIP_DEFLATED)
+    result = buf.getvalue()
+    with ZipFile(BytesIO(before)) as a, ZipFile(BytesIO(result)) as b:
+        require(len(a.namelist()) == 526 and len(b.namelist()) == 530, "JAR 条目数量不符")
+        require(set(b.namelist()) == set(a.namelist()) | ADDED | {NOTE}, "JAR 文件清单不符")
+        changed = {p for p in a.namelist() if a.read(p) != b.read(p)}
+        require(changed == EXISTING | {MANIFEST}, "JAR 修改范围不符")
+        require(b.read(NOTE) == MARK and b"Arsenal-Client-Patch: Opt5-local" in b.read(MANIFEST),
+                "缺少版本标记")
+        require(all(b.read(n) == data for n, data in files.items()), "JAR 回读不一致")
+    return result
+
+
+def make_pack(source, target, jar):
+    with ZipFile(source) as src:
+        index = json.loads(src.read("modrinth.index.json"))
+        require(index["versionId"] == "0.1.16-opt4" and index["files"] == [] and
+                index["dependencies"] == {"minecraft": "1.21.1", "neoforge": "21.1.268"},
+                "客户端版本不符")
+        index.update(versionId="0.1.16-opt5-local", name="Apex Legends Arsenal 0.1.16 - Opt5")
+        index["summary"] = ("Local client preview. Minecraft 1.21.1, NeoForge 21.1.268, Java 21. "
+                            "Offline checks only. Import into a new instance.")
+        manifest = src.read("overrides/" + SUMS).decode("utf-8-sig").splitlines()
+        changes = {INSTALL: INSTALL_TEXT.encode("utf-8"), JAR: jar}
+        updated = {}
+        for line in manifest:
+            h, name = line.split("  ", 1)
+            if name in changes:
+                require(h == digest(src.read("overrides/" + name)), "原文件校验失败 " + name)
+                h = digest(changes[name])
+            updated[name] = h
+        require(len(manifest) == len(updated) == 1827, "原始清单数量不符")
+        changes[SUMS] = "".join(h + "  " + name + "\n" for name, h in updated.items()).encode()
+        entries = {"overrides/" + k: v for k, v in changes.items()}
+        entries["modrinth.index.json"] = (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode()
+        with ZipFile(target, "x") as dest:
+            for old in src.infolist():
+                key = old.filename
+                payload = entries[key] if key in entries else src.read(old)
+                dest.writestr(copy(old), payload)
+        with ZipFile(target) as rebuilt:
+            require(rebuilt.namelist() == src.namelist() and len(rebuilt.namelist()) == 1829,
+                    "客户端文件清单不符")
+            for name, data in entries.items():
+                require(rebuilt.read(name) == data, "客户端写入不一致 " + name)
+            for name, h in updated.items():
+                require(digest(rebuilt.read("overrides/" + name)) == h, "成品校验失败 " + name)
