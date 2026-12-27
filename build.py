@@ -1,4 +1,4 @@
-"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt11。"""
+"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt12。"""
 import argparse
 from hashlib import file_digest
 import os
@@ -183,7 +183,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="上游原始交接 ZIP 或内层 mrpack")
     parser.add_argument("--jdk", type=Path, default=os.getenv("JAVA_HOME"), help="JDK 21 根目录")
-    parser.add_argument("--out", type=Path, default=Path("Opt11-out"), help="输出到新目录")
+    parser.add_argument("--out", type=Path, default=Path("Opt12-out"), help="输出到新目录")
     parser.add_argument("--jar-only", action="store_true", help="仅生成主 JAR")
     deps = parser.add_mutually_exclusive_group(required=True)
     deps.add_argument("--fetch-deps", action="store_true", help="下载并校验 5 项依赖")

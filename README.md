@@ -1,12 +1,12 @@
-# Apex Legends Arsenal · Opt11 性能与转枪修复补丁
+# Apex Legends Arsenal · Opt12 性能与转枪修复补丁
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.268 · Arsenal 0.1.16 · Java 21**
 
-本仓库当前只维护 Opt11。补丁针对 [ht1580 的 0.1.16 交接测试版](https://github.com/ht1580/htl-tacz-car/releases/tag/v0.1.16-arsenal-neo121-full)，可在本地生成能直接导入的 `.mrpack` 和单独替换用的主 JAR。
+本仓库当前只维护 Opt12。补丁针对 [ht1580 的 0.1.16 交接测试版](https://github.com/ht1580/htl-tacz-car/releases/tag/v0.1.16-arsenal-neo121-full)，可在本地生成能直接导入的 `.mrpack` 和单独替换用的主 JAR。
 
-[下载 Opt11 补丁源码](https://github.com/Quietmirror/htl-tacz-car-opt4/archive/refs/heads/main.zip) · [下载上游交接 ZIP](https://github.com/ht1580/htl-tacz-car/releases/download/v0.1.16-arsenal-neo121-full/Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip)
+[下载 Opt12 补丁源码](https://github.com/Quietmirror/htl-tacz-car-opt4/archive/refs/heads/main.zip) · [下载上游交接 ZIP](https://github.com/ht1580/htl-tacz-car/releases/download/v0.1.16-arsenal-neo121-full/Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip)
 
-> 上游输入文件的名称带有 `Opt4`，生成的客户端为 `Opt11`。仓库只提供补丁源码和构建说明。模组 JAR、模型、贴图、音频和完整客户端均需从上游包在本地取得。
+> 上游输入文件的名称带有 `Opt4`，生成的客户端为 `Opt12`。仓库只提供补丁源码和构建说明。模组 JAR、模型、贴图、音频和完整客户端均需从上游包在本地取得。
 
 ## 生成安装包
 
@@ -22,15 +22,15 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --f
 
 | 默认输出 | 使用方式 |
 | --- | --- |
-| `Opt11-out/Arsenal-0.1.16-Opt11-Client.mrpack` | 用支持 mrpack 的启动器导入，建议新建独立实例 |
-| `Opt11-out/mods/Apex-Legends-Arsenal-0.1.16+mc1.21.1-neoforge.jar` | 已安装匹配的 0.1.16 交接客户端、Opt5、Opt6、Opt7、Opt8、Opt9 或 Opt10 时，退出游戏并备份原文件，再替换同名主 JAR |
+| `Opt12-out/Arsenal-0.1.16-Opt12-Client.mrpack` | 用支持 mrpack 的启动器导入，建议新建独立实例 |
+| `Opt12-out/mods/Apex-Legends-Arsenal-0.1.16+mc1.21.1-neoforge.jar` | 已安装匹配的 0.1.16 交接客户端、Opt5、Opt6、Opt7、Opt8、Opt9、Opt10 或 Opt11 时，退出游戏并备份原文件，再替换同名主 JAR |
 
 两种方式任选一种。不要把 `.mrpack` 或交接 ZIP 放进 `mods`。不要同时安装两份主 JAR，也不要混用其他版本的枪包。游戏本体、Java、NeoForge 和启动器需要自行准备。脚本不会修改现有游戏目录或启动客户端。
 
 ### 只构建主 JAR
 
 ```powershell
-py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps --jar-only --out ".\Opt11-jar"
+py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps --jar-only --out ".\Opt12-jar"
 ```
 
 若有多个 Java 版本，可追加 `--jdk "实际的 JDK 21 根目录"`。输出目录必须是新目录，重复构建时用 `--out` 换一个路径。在提供 `python3` 的系统上可以使用 `python3 -B -X utf8 ./build.py` 及相应路径。
@@ -43,13 +43,15 @@ py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps -
 - `gson-2.10.1.jar`
 
 ```powershell
-py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --libraries ".\deps" --out ".\Opt11-offline"
+py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --libraries ".\deps" --out ".\Opt12-offline"
 ```
 
 `--libraries` 与 `--fetch-deps` 二选一。使用本地目录时脚本不联网。5 项依赖只供构建使用。
 
 ## 优化内容
 
+- Opt12 在首次读取原包枪模时准备 17,720 个只读索引值，预计在常见的压缩引用配置下占约 0.6 MiB。每个文件单独使用 4,096 个位置的坐标表，核对完整数值、符号和小数位数后才复用。骨骼、网格和 JSON 数组互相独立。
+- 对已按内容校验的动画，构建时确认所有数组都是紧凑的三分量数值向量。运行时直接读取三项，按文件复用完整匹配的时间标记，区分正零、负零和不同小数位数。覆盖资源仍走原回退路径。
 - Opt11 修复和平捍卫者开火后拉栓时，手臂突然倒挂、枪身横向翻转的问题。原来的第一人称瞄具调平会在转枪中途改变整套手和枪的朝向。现在沿用上游枪械 ID 判断，仅让和平捍卫者当前正在播放的 `bolt` 动作跳过调平，包括按住瞄准键和动作过渡。动作结束后恢复原有瞄准处理。
 - 原皮和各款皮肤沿用自己的动画。没有添加或替换关键帧，没有改动拉栓时长、枪栓配件倍率、射击间隔、弹药和后坐力。打空最后一发时仍按枪包规则处理。
 - Opt10 在 TaCZ 资源预加载线程首次解析并校验原包枪模后，尝试提前加载 23 个首发时用到的类，覆盖枪口、粒子、弹壳和后坐力。仅尝试一次，使用 `Class.forName(..., false, loader)`，不要求执行目标类的静态初始化。没有新增线程。非目标线程、没有匹配的枪模或关闭优化时维持原路径。
@@ -73,23 +75,24 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --l
 | --- | --- |
 | 上游交接 ZIP | `4e72a550e3971c26756578583d02e181d336363dc40780da1856c53248afebd1` |
 | 上游客户端 mrpack | `d0681964e5d826b3c150887dfe4e76ab29bf3bb8b41659f90ea01aec33ebdb23` |
-| Opt11 主 JAR 参考值 | `6216382d13877b89a1ac497ea4ef91a9eed13a67bdd4a66f306c307560eb1442` |
-| Opt11 客户端 mrpack 参考值 | `65ca8f24e695fc20622933cdb10f835cddba2339fedafb91ac2600861382cda2` |
+| Opt12 主 JAR 参考值 | `4eb3abef088c4326584b5a3a6dfadb678412d1be3d0e5d859f825dc83e1bcb53` |
+| Opt12 客户端 mrpack 参考值 | `84e2804c1e5ad6b76c41760934fba886cc113a18f66482a5ee6f8891d1136b15` |
 
 参考输出使用 Windows、Python 3.14.6 和 Microsoft OpenJDK 21.0.3 构建。不同编译器和压缩库可能导致输出摘要不同。遇到输入校验错误时，请重新核对下载版本和文件完整性。
 
 | 实例 JVM 参数 | 用途 |
 | --- | --- |
-| `-Dhtltacz.disableOpt11=true` | 关闭转枪修复，恢复 Opt10 路径 |
-| `-Dhtltacz.disableOpt10=true` | 关闭转枪修复和首发相关类的提前加载，恢复 Opt9 路径 |
-| `-Dhtltacz.disableOpt9=true` | 关闭 Opt9 至 Opt11 的改动，恢复 Opt8 路径 |
+| `-Dhtltacz.disableOpt12=true` | 恢复 Opt11 的读取逻辑，保留和平捍卫者转枪修复 |
+| `-Dhtltacz.disableOpt11=true` | 关闭 Opt12 和转枪修复，恢复 Opt10 路径 |
+| `-Dhtltacz.disableOpt10=true` | 停用 Opt10 至 Opt12，恢复 Opt9 路径 |
+| `-Dhtltacz.disableOpt9=true` | 关闭 Opt9 至 Opt12 的改动，恢复 Opt8 路径 |
 | `-Dhtltacz.stockLazyJson=true` | 恢复 TaCZ 延迟资源管理器的原始读取 |
 | `-Dhtltacz.stockAnimationJson=true` | 只恢复原始动画读取 |
-| `-Dhtltacz.disableOpt8=true` | 停用 Opt8 至 Opt11 的改动，恢复 Opt7 路径 |
-| `-Dhtltacz.wideModelText=true` | 改用宽字符模型缓冲，关闭 Opt9 和 Opt10 的读取及预加载优化，保留转枪修复 |
-| `-Dhtltacz.disableOpt7=true` | 关闭 Opt7 至 Opt11 的改动，恢复 Opt6 路径 |
+| `-Dhtltacz.disableOpt8=true` | 停用 Opt8 至 Opt12 的改动，恢复 Opt7 路径 |
+| `-Dhtltacz.wideModelText=true` | 改用宽字符模型缓冲，关闭 Opt9、Opt10 和 Opt12 的读取及预加载优化，保留转枪修复 |
+| `-Dhtltacz.disableOpt7=true` | 关闭 Opt7 至 Opt12 的改动，恢复 Opt6 路径 |
 | `-Dhtltacz.directFxVertices=true` | 单独恢复原始特效顶点提交方式 |
-| `-Dhtltacz.disableOpt6=true` | 停用从 Opt6 到 Opt11 的改动，恢复 Opt5 路径 |
+| `-Dhtltacz.disableOpt6=true` | 停用从 Opt6 到 Opt12 的改动，恢复 Opt5 路径 |
 | `-Dhtltacz.stockModelJson=true` | 使用原版枪模与动画 JSON 解析，同时关闭首发提前加载 |
 | `-Dhtltacz.directFxDisplay=true` | 每个特效挂点均重新查询物品显示 |
 | `-Dhtltacz.stockFxNumbers=true` | 只恢复原版特效数字读取 |
@@ -119,9 +122,28 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --l
 
 ## 验证范围
 
-### 和平捍卫者的动作
+### Opt12 读取对照
 
-用独立实例比较同一枪包的第一人称姿态。诊断记录取每次开火后 1.56 秒内，模型 `camera` 节点最终变换的 X 轴在画面平面上的角度。用相邻记录间跨越 ±180° 的最短角差，检查额外的整体横滚。表中是每次记录的最大值，不代表枪械动画本身转过的角度。动作和时长仍由枪包决定。
+在同一 JVM 中隔离加载 Opt11 和 Opt12 的正式主 JAR，用相同的原包字节和 TaCZ 反序列化器对照。对每个文件交替测量八对，先分别取中位数，再将 43 个文件的结果相加。使用 Microsoft OpenJDK 21.0.3 和 Temurin 21.0.12.1，两套 JVM 均为 Serial GC，初始堆 960 MiB，最大堆 1,100 MiB。下表计算所有样本，包括有垃圾回收的测量。
+
+| 入口 | Opt11 → Opt12 累计分配（MiB，约） | Microsoft 耗时（毫秒） | Temurin 耗时（毫秒） |
+| --- | ---: | ---: | ---: |
+| TaCZ 延迟读取枪模 | 570.04 → 523.59 | 212.40 → 199.42（降 6.11%） | 270.88 → 242.84（降 10.35%） |
+| 动画读取并构造关键帧 | 314.65 → 307.86 | 209.10 → 190.92（降 8.69%） | 210.47 → 199.65（降 5.14%） |
+| 枪模直接读取 | 570.04 → 523.59 | 275.56 → 248.32 | 249.09 → 231.85 |
+| 仅动画 JSON | 199.75 → 192.95 | 156.32 → 131.08 | 144.12 → 125.25 |
+
+按同一 Java 的未舍入数据计算，前两行合计少分配约 53.24 MiB。后两行分别是同类资源的另一入口和子步骤，不能重复相加。排除任一侧发生垃圾回收的测量对后，前两项在两套 Java 上仍有改善。
+
+另用 Microsoft Java 21 的独立进程交替启动，采用 G1 和 240 至 680 MiB 的堆，每项每版启动两次，每次读取一遍后再测七遍。枪模读取中位数从 357.3、318.8 毫秒变为 266.3、303.2 毫秒。动画与关键帧构造从 222.6、245.5 毫秒变为 211.7、265.2 毫秒，首次读取也有变慢的情况。各场景的收益有差异。累计分配不等于常驻占用，整包启动、重载总耗时和帧率不能由这些结果推算。
+
+两套 Java 各检查 48,000 个小数用例，覆盖冲突、正负零、尾随零与精度边界。四个线程并发解析，修改一份结果的索引数组后，其余解析结果仍独立。重复读取时共享表仍为 17,720 项。关闭 Opt12 后，43 个枪模和 43 个动画与 Opt11 逐项对照。
+
+正式 Opt12 在独立单机实例中使用原始依赖进世界，完成和平捍卫者进化皮肤的腰射、开镜、打空、换弹、切枪和 F3+T 重载，重载后再次开镜射击并正常保存退出。两次均注册了 76 件皮肤，重载后记录到 8 个基础枪模和 3 个测试皮肤模型。转枪中可见右臂从画面右下方移动，按住瞄准时枪身会暂时经过下边缘，动作结束后瞄准恢复。未逐件验收所有外观、配件、光影和联机环境。
+
+### 和平捍卫者的动作（沿用 Opt11）
+
+以下角度来自 Opt11 独立实例与对照包的第一人称诊断。Opt12 的转枪判断和相应 Mixin 字节码与 Opt11 一致。诊断记录取每次开火后 1.56 秒内，模型 `camera` 节点最终变换的 X 轴在画面平面上的角度。用相邻记录间跨越 ±180° 的最短角差，检查额外的整体横滚。表中是每次记录的最大值，不代表枪械动画本身转过的角度。动作和时长仍由枪包决定。
 
 | 实测外观 | 腰射两次 | 持续瞄准两次 |
 | --- | --- | --- |
@@ -131,13 +153,13 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --l
 
 使用相同的进化版皮肤时，Opt10 对照的腰射和开镜分别记录到 175.9° 和 174.8° 的跳变。原皮在修复仅覆盖两款皮肤的中间版本中，开镜也出现了 178.6° 的跳变，所以最终改为按枪械 ID 识别。持枪位置仍随原动作移动，转动中枪托或前臂可能经过画面边缘。诊断采样代码未包含在补丁中。
 
-在两套 Java 21 上分别对构建出的判断方法执行 1,974 种模拟组合。与 Opt10 比较，14 项预期差异均属于和平捍卫者的活动 `bolt` 轨道。禁用 Opt11 时差异为零。此检查不能代替对所有皮肤、配件和光影的实机验证。
+在两套 Java 21 上分别对 Opt12 构建出的判断方法执行 1,974 种模拟组合。与 Opt10 比较，14 项预期差异均属于和平捍卫者的活动 `bolt` 轨道。禁用 Opt11 时差异为零。此检查不能代替对所有皮肤、配件和光影的实机验证。
 
-另用正式安装包在无动作诊断代码的独立单机实例启动并进世界，检查腰射、开镜、打空、换弹与资源重载。安装包内 1,809 份枪包资源和 10 个依赖 JAR 均与上游一致。
+另用 Opt11 正式安装包在无动作诊断代码的独立单机实例启动并进世界，检查腰射、开镜、打空、换弹与资源重载。安装包内 1,809 份枪包资源和 10 个依赖 JAR 均与上游一致。
 
 ### 保留的加载优化
 
-以下数据来自上一版。在两个隔离的单机实例里，用同一份 Opt10 主 JAR 分别开启和关闭预加载，各启动 3 次，每次先轮换 3 把带皮肤武器，再依次开火和换弹。开启时 3 次都在 TaCZ 预加载线程中观察到全部 23 个目标类的加载，事件耗时之和分别为 31.83、13.58 和 23.71 毫秒。这些工作移到资源加载阶段，可能增加该阶段的耗时。
+以下数据来自 Opt10。在两个隔离的单机实例里，用同一份 Opt10 主 JAR 分别开启和关闭预加载，各启动 3 次，每次先轮换 3 把带皮肤武器，再依次开火和换弹。开启时 3 次都在 TaCZ 预加载线程中观察到全部 23 个目标类的加载，事件耗时之和分别为 31.83、13.58 和 23.71 毫秒。这些工作移到资源加载阶段，可能增加该阶段的耗时。
 
 接着用 Java Flight Recorder 跟踪渲染线程。后两组记录所有类加载事件，关闭时每次都在开火期间观察到 23 个目标类的加载，耗时合计分别为 6.07 和 9.61 毫秒。开启时两次均为 0 个。第一组只记录耗时至少 0.25 毫秒的事件，关闭时观察到 13 个，开启时为 0 个。事件耗时的总和不能直接视为某一帧的耗时变化。首轮射击仍可能遇到长帧。小帮手首次射击所在的 10 秒内，三组最长帧依次从 21.61、47.03、48.63 毫秒变为 17.40、41.69、49.33 毫秒，未观察到一致的下降。
 

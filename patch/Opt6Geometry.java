@@ -18,6 +18,9 @@ public final class Opt6Geometry {
     private static final boolean COMPACT = !Boolean.getBoolean("htltacz.disableOpt8")
         && !Boolean.getBoolean("htltacz.disableOpt7") && !Boolean.getBoolean("htltacz.wideModelText");
     private static final boolean ANIMATION = !Boolean.getBoolean("htltacz.stockAnimationJson");
+    static final boolean FAST=COMPACT && !OFF
+        && !Boolean.getBoolean("htltacz.disableOpt12") && !Boolean.getBoolean("htltacz.disableOpt11")
+        && !Boolean.getBoolean("htltacz.disableOpt10") && !Boolean.getBoolean("htltacz.disableOpt9");
     // Resolve known shot classes once on TaCZ's existing preload worker.
     // Loading is optional and does not execute the classes' initializers.
     private static final java.util.concurrent.atomic.AtomicBoolean NEED_SHOT_CLASSES =
@@ -162,6 +165,38 @@ public final class Opt6Geometry {
         }
         return checksum.equals(HexFormat.of().formatHex(hash.digest()));
     }
+    // These are immutable integer leaves only. The catalog bounds the table.
+    // It is initialized on demand at the first approved geometry read.
+    private static final class Indices {
+        static final JsonPrimitive[] TOKENS=create();
+        private static JsonPrimitive[] create(){
+            JsonPrimitive[] all=new JsonPrimitive[Opt6Files.INDEX_LIMIT];
+            for(int i=0;i<all.length;i++)all[i]=new JsonPrimitive(i);
+            return all;
+        }
+    }
+
+    // Never retain a reader, JSON container or model in a shared cache.
+    // The decoder admits at most 14 digits and 1..12 fractional digits.
+    static final class Values {
+        private final JsonPrimitive[] tokens;
+        private final long[] keys;
+        private final int shift;
+        Values(int bits) {
+            tokens=new JsonPrimitive[1<<bits];
+            keys=new long[1<<bits];
+            shift=64-bits;
+        }
+        JsonPrimitive decimal(long magnitude,int signedScale) {
+            // The key is nonzero, injective, and distinguishes -0.0 and 0.00.
+            // A bucket collision only replaces the old immutable leaf.
+            long key=(magnitude<<5)|(signedScale+13);
+            int k=(int)((key*0x9e3779b97f4a7c15L)>>>shift);
+            if(keys[k]==key)return tokens[k];
+            keys[k]=key;
+            return tokens[k]=new JsonPrimitive(new Decimal(magnitude,signedScale));
+        }
+    }
     // BEGIN MODEL HEADER
     private JsonElement assemble(char[] data) {
         int remaining=size;
@@ -178,7 +213,8 @@ public final class Opt6Geometry {
         JsonElement result=JsonParser.parseReader(new CharArrayReader(skeleton));
         JsonArray bones=result.getAsJsonObject().getAsJsonArray("minecraft:geometry")
             .get(0).getAsJsonObject().getAsJsonArray("bones");
-        JsonPrimitive[] pool=new JsonPrimitive[indexLimit];
+        JsonPrimitive[] pool=FAST ? Indices.TOKENS : new JsonPrimitive[indexLimit];
+        Values values=FAST ? new Values(12) : null;
         int k=0;
         for(JsonElement value:bones){
             JsonObject bone=value.getAsJsonObject();
@@ -189,7 +225,7 @@ public final class Opt6Geometry {
                 String name=NAMES[field];
                 if(mesh.getAsJsonArray(name).size()!=0)throw new IllegalStateException();
                 mesh.add(name,field==0 ? faces(data,pool,segments[k],segments[k+1],count)
-                    : vectors(data,segments[k],segments[k+1],count,field==3?2:3));
+                    : vectors(data,values,segments[k],segments[k+1],count,field==3?2:3));
             }
         }
         if(k!=segments.length)throw new IllegalStateException();
@@ -227,7 +263,7 @@ public final class Opt6Geometry {
         }
     }
     // BEGIN MODEL ARRAYS
-    private static JsonArray vectors(char[] source,int start,int end,int count,int width) {
+    private static JsonArray vectors(char[] source,Values values,int start,int end,int count,int width) {
         JsonArray array=new JsonArray(count);
         int p=start+1;
         for(int i=0;i<count;i++){
@@ -238,11 +274,33 @@ public final class Opt6Geometry {
                 boolean neg=source[p]=='-';
                 if(neg)p++;
                 long value=0;
-                char c;
-                while((c=source[p])>=48&&c<=57 || c=='.'){
-                    if(c=='.')dot=p;
-                    else value=value*10+c-'0';
-                    p++;
+                int c;
+                if(FAST){
+                    value=source[p++]-'0';
+                    while((c=source[p])>='0' && c<='9'){
+                        value=value*10+(c-'0');
+                        p++;
+                    }
+                    if(c=='.'){
+                        dot=p++;
+                        // In verified vector arrays, non-digits are brackets, signs,
+                        // exponents or separators, all outside the 0x3x ASCII block.
+                        int u=source[p]-'0', v=source[p+1]-'0', w=source[p+2]-'0', x=source[p+3]-'0';
+                        if(((u|v|w|x)&~15)==0){
+                            value=value*10000+u*1000+v*100+w*10+x;
+                            p+=4;
+                        }
+                        while((c=source[p])>='0' && c<='9'){
+                            value=value*10+(c-'0');
+                            p++;
+                        }
+                    }
+                }else{
+                    while((c=source[p])>=48&&c<=57 || c=='.'){
+                        if(c=='.')dot=p;
+                        else value=value*10+c-'0';
+                        p++;
+                    }
                 }
                 if(c=='e'||c=='E' || dot<0 || p-first>15 || p-dot>13){
                     while(p<end && source[p]!=',' && source[p]!=']')p++;
@@ -250,7 +308,8 @@ public final class Opt6Geometry {
                 }else{
                     int scale=p-1-dot;
                     if(scale<1)throw new IllegalStateException();
-                    row.add(new Decimal(value,neg?-scale:scale));
+                    if(FAST)row.add(values.decimal(value,neg?-scale:scale));
+                    else row.add(new Decimal(value,neg?-scale:scale));
                 }
                 if(source[p++]!=(axis+1==width?']':','))throw new IllegalStateException();
             }
@@ -270,12 +329,22 @@ public final class Opt6Geometry {
                 if(source[p++]!='[')throw new IllegalStateException();
                 JsonArray indices=new JsonArray(3);
                 for(int axis=0;axis<3;axis++){
-                    int index=0,first=p;
-                    while(p<end && source[p]>='0' && source[p]<='9')index=index*10+(source[p++]-'0');
-                    if(first==p || p>=end || source[p++]!=(axis==2?']':','))throw new IllegalStateException();
-                    JsonPrimitive token=pool[index];
-                    if(token==null)pool[index]=token=new JsonPrimitive(index);
-                    indices.add(token);
+                    if(FAST){
+                        int index=source[p++]-'0', c;
+                        while((c=source[p])>='0' && c<='9'){
+                            index=index*10+(c-'0');
+                            p++;
+                        }
+                        if(source[p++]!=(axis==2?']':','))throw new IllegalStateException();
+                        indices.add(pool[index]);
+                    }else{
+                        int index=0,first=p;
+                        while(p<end && source[p]>='0' && source[p]<='9')index=index*10+(source[p++]-'0');
+                        if(first==p || p>=end || source[p++]!=(axis==2?']':','))throw new IllegalStateException();
+                        JsonPrimitive token=pool[index];
+                        if(token==null)pool[index]=token=new JsonPrimitive(index);
+                        indices.add(token);
+                    }
                 }
                 face.add(indices);
                 if(source[p++]!=(corner==3?']':','))throw new IllegalStateException();

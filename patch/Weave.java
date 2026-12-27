@@ -300,7 +300,7 @@ public class Weave implements Opcodes {
             optionalReader(z,"Opt9AssetsMixin","com.tacz.guns.resource.manager.LazyJsonDataManager");
             for(String name:List.of(BAKE,BAKE+"$Pool",LIB+"Opt5Shapes",DISPLAY,
                     LIB+"Opt7Effects",LIB+"Opt9Animation",LIB+"Opt11Spin",LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal",
-                    LIB+"Opt6Geometry$AsciiReplay")){
+                    LIB+"Opt6Geometry$Indices",LIB+"Opt6Geometry$Values",LIB+"Opt6Geometry$AsciiReplay")){
                 check(z.getEntry(name+".class")==null,"already exists");
                 emit(name,Files.readAllBytes(BIN.resolve(name+".class")));
             }

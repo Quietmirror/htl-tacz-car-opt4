@@ -26,6 +26,7 @@ def generate(client, dest):
     cases = []
     files = []
     eligible = 0
+    index_limit = 0
     with ZipFile(client) as z:
         models = [p for p in z.namelist() if p.startswith(prefix) and p.endswith(".json")]
         require(len(models) == 44, "枪模数量不符")
@@ -61,6 +62,7 @@ def generate(client, dest):
                 shapes.add(signature(w, h, bone.get("pivot", [0, 0, 0]), mesh))
             if offsets:
                 require(raw.isascii() and next(sections, None) is None, "无法识别枪模索引 " + path)
+                index_limit = max(index_limit, max_index)
                 name = path.split("/assets/htl_arms/")[1]
                 key = json.dumps(name, ensure_ascii=True)
                 indices = ",".join(map(str, offsets))
@@ -74,6 +76,10 @@ def generate(client, dest):
             raw = z.read(path)
             require(raw.isascii() and b"\\" not in raw and isinstance(json.loads(raw).get("animations"), dict),
                     "无法验证动画结构 " + path)
+            # A replacement file still goes through Gson at runtime. Only use
+            # the fixed-width reader for this exact, checked animation catalog.
+            triples = re.findall(rb"\[[-+0-9.eE]+,[-+0-9.eE]+,[-+0-9.eE]+\]", raw)
+            require(raw.count(b"[") == raw.count(b"]") == len(triples), "动画向量结构不符 " + path)
             key = json.dumps(path.split("/assets/htl_arms/")[1], ensure_ascii=True)
             animations.append(f'            case {key} -> new Opt6Geometry({len(raw)}, '
                               f'"{sha256(raw).hexdigest()}", 0, null);')
@@ -86,8 +92,10 @@ def generate(client, dest):
     java += ("\n    };\n    static boolean contains(long key) { "
              "return java.util.Arrays.binarySearch(KEYS, key) >= 0; }\n}\n")
     dest.write_text(java, "utf-8")
+    require(0 < index_limit <= 32768, "枪模索引范围不符")
     require(len(cases) == 43, "枪模索引清单不匹配")
     keys = ("package com.htl.taczaddon.lib.client;\nfinal class Opt6Files {\n"
+            f"    static final int INDEX_LIMIT = {index_limit};\n"
             "    static Opt6Geometry lookup(String path) {\n        return switch(path) {\n"
             + "\n".join(cases) + "\n            default -> null;\n        };\n    }\n"
             + "    static Opt6Geometry animation(String path) {\n        return switch(path) {\n"
