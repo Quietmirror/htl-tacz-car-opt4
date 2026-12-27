@@ -2,6 +2,7 @@ package com.htl.taczaddon.lib.client;
 
 import com.google.gson.*;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -14,6 +15,8 @@ public final class Opt6Geometry {
     private static final boolean OFF = Boolean.getBoolean("htltacz.disableOpt6")
         || Boolean.getBoolean("htltacz.disableOpt5") || Boolean.getBoolean("htltacz.disableOpt4")
         || Boolean.getBoolean("htltacz.stockModelJson");
+    private static final boolean COMPACT = !Boolean.getBoolean("htltacz.disableOpt8")
+        && !Boolean.getBoolean("htltacz.disableOpt7") && !Boolean.getBoolean("htltacz.wideModelText");
     private final int size, indexLimit;
     private final String checksum;
     private final int[] segments;
@@ -26,7 +29,37 @@ public final class Opt6Geometry {
             return JsonParser.parseReader(input);
         Opt6Geometry spec=Opt6Files.lookup(id.getPath());
         if (spec==null) return JsonParser.parseReader(input);
-        try {return spec.read(input);} catch(IOException e) {throw new JsonIOException(e);}
+        try {return COMPACT ? spec.ascii(input) : spec.read(input);} catch(IOException e) {throw new JsonIOException(e);}
+    }
+    private JsonElement ascii(Reader source) throws IOException {
+        // A loaded model may be replaced by a custom resource. Buffer ASCII
+        // characters compactly and replay all consumed input on any mismatch.
+        byte[] data=new byte[size];
+        char[] scratch=new char[8192];
+        int length=0;
+        while(length<size) {
+            int n=source.read(scratch,0,Math.min(scratch.length,size-length));
+            if(n<=0)return JsonParser.parseReader(new AsciiReplay(data,length,scratch,0,n<0?Reader.nullReader():source));
+            for(int j=0;j<n;j++) {
+                if(scratch[j]>127)return JsonParser.parseReader(new AsciiReplay(data,length,scratch,n,source));
+                data[length+j]=(byte)scratch[j];
+            }
+            length+=n;
+        }
+        int extra=source.read(scratch,0,1);
+        // The byte[] overload is specialized from the char[] decoder by build.py.
+        if(extra<0 && verified(data)) {
+            try {return assemble(data);} catch(RuntimeException unsupported) {
+                // A different Gson implementation may reject a sized shape.
+            }
+        }
+        return JsonParser.parseReader(new AsciiReplay(data,length,scratch,Math.max(extra,0),extra<0?Reader.nullReader():source));
+    }
+    private boolean verified(byte[] data) {
+        try {
+            byte[] digest=MessageDigest.getInstance("SHA-256").digest(data);
+            return checksum.equals(HexFormat.of().formatHex(digest));
+        } catch(NoSuchAlgorithmException unavailable){return false;}
     }
     private JsonElement read(Reader source) throws IOException {
         // Read at most the approved size plus one character. If a pack overrides
@@ -63,6 +96,7 @@ public final class Opt6Geometry {
         }
         return checksum.equals(HexFormat.of().formatHex(hash.digest()));
     }
+    // BEGIN MODEL HEADER
     private JsonElement assemble(char[] data) {
         int remaining=size;
         for(int i=0;i<segments.length;i+=3)remaining-=segments[i+1]-segments[i]-2;
@@ -95,6 +129,7 @@ public final class Opt6Geometry {
         if(k!=segments.length)throw new IllegalStateException();
         return result;
     }
+    // END MODEL HEADER
     // Decimal text in this catalog has at most 11 characters. Preserve its
     // exact scale, trailing zeros and sign, including negative zero. Do not
     // allocate a separate String plus byte[] for every coordinate.
@@ -125,6 +160,7 @@ public final class Opt6Geometry {
                 :sign+digits.substring(0,cut)+"."+digits.substring(cut);
         }
     }
+    // BEGIN MODEL ARRAYS
     private static JsonArray vectors(char[] source,int start,int end,int count,int width) {
         JsonArray array=new JsonArray(count);
         int p=start+1;
@@ -184,6 +220,7 @@ public final class Opt6Geometry {
         if(p!=end-1 || source[p]!=']')throw new IllegalStateException();
         return list;
     }
+    // END MODEL ARRAYS
     static final class Replay extends Reader {
         final char[] prefix;
         final int count;
@@ -194,6 +231,31 @@ public final class Opt6Geometry {
             if(position==count)return rest.read(target,offset,length);
             int n=Math.min(length,count-position);
             System.arraycopy(prefix,position,target,offset,n);position+=n;return n;
+        }
+        @Override public void close()throws IOException{rest.close();}
+    }
+    static final class AsciiReplay extends Reader {
+        private final byte[] prefix;
+        private final int count;
+        private final char[] last;
+        private final int used;
+        private final Reader rest;
+        private int position, offset;
+        AsciiReplay(byte[] prefix,int count,char[] last,int used,Reader rest) {
+            this.prefix=prefix;this.count=count;this.last=last;this.used=used;this.rest=rest;
+        }
+        @Override public int read(char[] target,int start,int length)throws IOException{
+            if(position<count) {
+                int n=Math.min(length,count-position);
+                for(int i=0;i<n;i++)target[start+i]=(char)prefix[position+i];
+                position+=n;return n;
+            }
+            if(offset<used) {
+                int n=Math.min(length,used-offset);
+                System.arraycopy(last,offset,target,start,n);
+                offset+=n;return n;
+            }
+            return rest.read(target,start,length);
         }
         @Override public void close()throws IOException{rest.close();}
     }

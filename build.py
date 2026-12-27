@@ -1,4 +1,4 @@
-"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt7。"""
+"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt8。"""
 import argparse
 from hashlib import file_digest
 import os
@@ -122,6 +122,28 @@ def classpath(folder, wd):
     return os.pathsep.join(result)
 
 
+def model_reader(folder):
+    """从同一份解码逻辑生成 char[] 和 byte[] 重载，让热点循环直接访问数组。"""
+    source = (ROOT / "patch" / "Opt6Geometry.java").read_text(encoding="utf-8")
+    methods = []
+    for tag in ("MODEL HEADER", "MODEL ARRAYS"):
+        start, end = "// BEGIN " + tag, "// END " + tag
+        require(source.count(start) == source.count(end) == 1, "解码器模板不完整")
+        body = source.split(start, 1)[1].split(end, 1)[0]
+        require("char[]" in body, "解码器输入类型不符")
+        body = body.replace("char[]", "byte[]").replace("new char[", "new byte[")
+        body = body.replace("char c;", "byte c;")
+        body = body.replace("new CharArrayReader(skeleton)",
+                            "new InputStreamReader(new ByteArrayInputStream(skeleton),StandardCharsets.US_ASCII)")
+        body = body.replace("new String(source,first,p-first)",
+                            "new String(source,first,p-first,StandardCharsets.US_ASCII)")
+        methods.append(body.rstrip())
+    require(source.rstrip().endswith("}"), "解码器模板尾部不符")
+    path = folder / "Opt6Geometry.java"
+    path.write_text(source.rstrip()[:-1] + "\n".join(methods) + "\n}\n", encoding="utf-8")
+    return path
+
+
 def compile_patch(args, wd, client, raw):
     def tool(name):
         if args.jdk:
@@ -143,7 +165,8 @@ def compile_patch(args, wd, client, raw):
     original = wd / "original.jar"
     original.write_bytes(raw)
     scripts = [ROOT / "patch" / (name + ".java")
-               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt6Geometry", "Opt7Effects", "Weave")]
+               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt7Effects", "Weave")]
+    scripts.append(model_reader(build))
     classes = build / "classes"
     subprocess.run([javac, "-proc:none", "-encoding", "UTF-8", "-source", "21", "-target", "21",
                     "-cp", cp, "-d", classes, *scripts, shapes, build / "Opt6Files.java", api,
@@ -158,7 +181,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="上游原始交接 ZIP 或内层 mrpack")
     parser.add_argument("--jdk", type=Path, default=os.getenv("JAVA_HOME"), help="JDK 21 根目录")
-    parser.add_argument("--out", type=Path, default=Path("Opt7-out"), help="输出到新目录")
+    parser.add_argument("--out", type=Path, default=Path("Opt8-out"), help="输出到新目录")
     parser.add_argument("--jar-only", action="store_true", help="仅生成主 JAR")
     deps = parser.add_mutually_exclusive_group(required=True)
     deps.add_argument("--fetch-deps", action="store_true", help="下载并校验 5 项依赖")
@@ -166,12 +189,12 @@ def main():
     args = parser.parse_args()
     dest = args.out.absolute()
     require(not dest.exists() and not dest.is_symlink(), "输出目录已存在，请用 --out 指定新目录")
-    with tempfile.TemporaryDirectory(prefix="opt7-") as temp:
+    with tempfile.TemporaryDirectory(prefix="opt8-") as temp:
         wd = Path(temp).resolve()
         client, raw = prepare(args.source, wd)
         jar = compile_patch(args, wd, client, raw)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt7-") as stage:
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt8-") as stage:
             folder = Path(stage) / "result"
             (folder / "mods").mkdir(parents=True)
             (folder / JAR).write_bytes(jar)

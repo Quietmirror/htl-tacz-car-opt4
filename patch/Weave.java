@@ -240,7 +240,8 @@ public class Weave implements Opcodes {
         try(ZipFile z=new ZipFile(args[0])){
             patchPlugin(z);patchReset(z);compactPlans(z);patchEffects(z);optionalModelReader(z);
             for(String name:List.of(BAKE,BAKE+"$Pool",LIB+"Opt5Shapes",DISPLAY,
-                    LIB+"Opt7Effects",LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal")){
+                    LIB+"Opt7Effects",LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal",
+                    LIB+"Opt6Geometry$AsciiReplay")){
                 check(z.getEntry(name+".class")==null,"already exists");
                 emit(name,Files.readAllBytes(BIN.resolve(name+".class")));
             }
