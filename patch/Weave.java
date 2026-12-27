@@ -160,6 +160,25 @@ public class Weave implements Opcodes {
         }
         check(sites==1,"charge actual size");output(cache);
     }
+    static void fullVertices(ClassNode fx) {
+        MethodNode m=one(fx,"opt$emit");
+        String consumer="Lcom/mojang/blaze3d/vertex/VertexConsumer;";
+        check((m.access&ACC_STATIC)!=0 && m.desc.equals("("+consumer+
+            "Lcom/mojang/blaze3d/vertex/PoseStack;[I[F[I[FIZZ[F)V"),"FX emission descriptor");
+        // A declined fast path falls directly through to the original code.
+        InsnList entry=new InsnList();
+        for (int i:new int[]{0,2,4,5}) entry.add(new VarInsnNode(ALOAD,i));
+        for (int i=6;i<=8;i++) entry.add(new VarInsnNode(ILOAD,i));
+        entry.add(new VarInsnNode(ALOAD,9));
+        entry.add(new MethodInsnNode(INVOKESTATIC,LIB+"Opt7Effects","submit",
+            "("+consumer+"[I[I[FIZZ[F)Z",false));
+        LabelNode original=new LabelNode();
+        entry.add(new JumpInsnNode(IFEQ,original));
+        entry.add(new InsnNode(RETURN));
+        entry.add(original);
+        entry.add(new FrameNode(F_SAME,0,null,0,null));
+        m.instructions.insert(entry);
+    }
     static void patchEffects(ZipFile z)throws Exception{
         ClassNode held=read(entry(z,HELD)), fx=read(entry(z,FX));
         MethodNode scope=one(held,"htl$clearSight");
@@ -200,6 +219,7 @@ public class Weave implements Opcodes {
         check(queries==1 && reads==1,"unexpected FX sites");
         for(String name:List.of("reset","beginFrame"))
             one(fx,name).instructions.insert(new MethodInsnNode(INVOKESTATIC,DISPLAY,"end","()V",false));
+        fullVertices(fx);
         output(held);output(fx);
     }
     // A client-only, optional target selects the existing plugin. No dependency
@@ -220,7 +240,7 @@ public class Weave implements Opcodes {
         try(ZipFile z=new ZipFile(args[0])){
             patchPlugin(z);patchReset(z);compactPlans(z);patchEffects(z);optionalModelReader(z);
             for(String name:List.of(BAKE,BAKE+"$Pool",LIB+"Opt5Shapes",DISPLAY,
-                    LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal")){
+                    LIB+"Opt7Effects",LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal")){
                 check(z.getEntry(name+".class")==null,"already exists");
                 emit(name,Files.readAllBytes(BIN.resolve(name+".class")));
             }

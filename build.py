@@ -1,4 +1,4 @@
-"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt6。"""
+"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt7。"""
 import argparse
 from hashlib import file_digest
 import os
@@ -38,6 +38,7 @@ public interface VertexConsumer {
 def effect_types(folder):
     """生成只用于编译的接口签名，运行时只使用上游提供的实现。"""
     declarations = {
+        "net.minecraft.client.renderer.texture.OverlayTexture": "public static int NO_OVERLAY;",
         "net.minecraft.world.item.Item": "",
         "net.minecraft.world.item.ItemStack": "public native Item getItem();",
         "net.minecraft.resources.ResourceLocation": "public native String getNamespace(); public native String getPath();",
@@ -55,7 +56,10 @@ def effect_types(folder):
         ),
         "com.tacz.guns.item.ModernKineticGunItem": "",
     }
-    files = []
+    builder = folder / "BufferBuilder.java"
+    builder.write_text("package com.mojang.blaze3d.vertex; "
+                       "public abstract class BufferBuilder implements VertexConsumer {}\n", encoding="utf-8")
+    files = [builder]
     for key, body in declarations.items():
         package, name = key.rsplit(".", 1)
         parent = " extends net.minecraft.world.item.Item" if name == "ModernKineticGunItem" else ""
@@ -139,7 +143,7 @@ def compile_patch(args, wd, client, raw):
     original = wd / "original.jar"
     original.write_bytes(raw)
     scripts = [ROOT / "patch" / (name + ".java")
-               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt6Geometry", "Weave")]
+               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt6Geometry", "Opt7Effects", "Weave")]
     classes = build / "classes"
     subprocess.run([javac, "-proc:none", "-encoding", "UTF-8", "-source", "21", "-target", "21",
                     "-cp", cp, "-d", classes, *scripts, shapes, build / "Opt6Files.java", api,
@@ -154,7 +158,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="上游原始交接 ZIP 或内层 mrpack")
     parser.add_argument("--jdk", type=Path, default=os.getenv("JAVA_HOME"), help="JDK 21 根目录")
-    parser.add_argument("--out", type=Path, default=Path("Opt6-out"), help="输出到新目录")
+    parser.add_argument("--out", type=Path, default=Path("Opt7-out"), help="输出到新目录")
     parser.add_argument("--jar-only", action="store_true", help="仅生成主 JAR")
     deps = parser.add_mutually_exclusive_group(required=True)
     deps.add_argument("--fetch-deps", action="store_true", help="下载并校验 5 项依赖")
@@ -162,12 +166,12 @@ def main():
     args = parser.parse_args()
     dest = args.out.absolute()
     require(not dest.exists() and not dest.is_symlink(), "输出目录已存在，请用 --out 指定新目录")
-    with tempfile.TemporaryDirectory(prefix="opt6-") as temp:
+    with tempfile.TemporaryDirectory(prefix="opt7-") as temp:
         wd = Path(temp).resolve()
         client, raw = prepare(args.source, wd)
         jar = compile_patch(args, wd, client, raw)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt6-") as stage:
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt7-") as stage:
             folder = Path(stage) / "result"
             (folder / "mods").mkdir(parents=True)
             (folder / JAR).write_bytes(jar)
