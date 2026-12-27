@@ -3,11 +3,42 @@ package com.htl.taczaddon.mixin;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.*;
 
-/** Only the opt5$ and opt6$ methods are copied into the existing configuration plugin. */
+/** Only the opt5$, opt6$ and opt9$ methods are copied into the existing configuration plugin. */
 public final class Opt5Hook implements Opcodes {
     private static final String OWNER="com/example/taczmeshloader/core/PolyMesh";
     private static final String HELPER="com/htl/taczaddon/lib/client/Opt5Bake";
     private static final String CTOR="(Lcom/google/gson/JsonObject;FF[F)V";
+    public static void opt9$assets(ClassNode type,String mixin) {
+        if (!"com.htl.taczaddon.mixin.Opt9AssetsMixin".equals(mixin)
+            || Boolean.getBoolean("htltacz.disableOpt9") || Boolean.getBoolean("htltacz.disableOpt8")
+            || Boolean.getBoolean("htltacz.disableOpt7") || Boolean.getBoolean("htltacz.disableOpt6")
+            || Boolean.getBoolean("htltacz.disableOpt5") || Boolean.getBoolean("htltacz.disableOpt4")
+            || Boolean.getBoolean("htltacz.stockModelJson") || Boolean.getBoolean("htltacz.wideModelText"))
+            return;
+        String id="Lnet/minecraft/resources/ResourceLocation;";
+        String desc="(Lcom/google/gson/Gson;Ljava/io/Reader;Ljava/lang/Class;Z)Ljava/lang/Object;";
+        if ("com/tacz/guns/resource/manager/LazyJsonDataManager".equals(type.name)
+            && !Boolean.getBoolean("htltacz.stockLazyJson")) {
+            for (MethodNode m:type.methods) {
+                if (!"readResourceElement".equals(m.name) || (m.access&ACC_STATIC)!=0 ||
+                    !("(Lnet/minecraft/server/packs/resources/ResourceManager;"+id+")Lcom/google/gson/JsonElement;").equals(m.desc) ||
+                    opt5$layout(m)!=-4669316945702877426L)continue;
+                for (AbstractInsnNode op:m.instructions) {
+                    if(op instanceof MethodInsnNode call && op.getOpcode()==INVOKESTATIC &&
+                        "net/minecraft/util/GsonHelper".equals(call.owner) &&
+                        "fromJson".equals(call.name) && desc.equals(call.desc)){
+                        m.instructions.insertBefore(op,new VarInsnNode(ALOAD,2));
+                        call.owner="com/htl/taczaddon/lib/client/Opt6Geometry";
+                        call.name="lazy";
+                        call.desc="(Lcom/google/gson/Gson;Ljava/io/Reader;Ljava/lang/Class;Z"+id+")Ljava/lang/Object;";
+                        m.maxStack=Math.max(m.maxStack,5);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     public static void opt6$model(ClassNode type,String mixin) {
         if (!"com.htl.taczaddon.mixin.Opt6ReaderMixin".equals(mixin)
             || !"com/example/taczmeshloader/tacz/TaczPolyMeshGunModel".equals(type.name)

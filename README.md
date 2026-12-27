@@ -1,12 +1,12 @@
-# Apex Legends Arsenal · Opt8 性能补丁
+# Apex Legends Arsenal · Opt9 性能补丁
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.268 · Arsenal 0.1.16 · Java 21**
 
-本仓库当前只维护 Opt8。补丁针对 [ht1580 的 0.1.16 交接测试版](https://github.com/ht1580/htl-tacz-car/releases/tag/v0.1.16-arsenal-neo121-full)，可在本地生成能直接导入的 `.mrpack` 和单独替换用的主 JAR。
+本仓库当前只维护 Opt9。补丁针对 [ht1580 的 0.1.16 交接测试版](https://github.com/ht1580/htl-tacz-car/releases/tag/v0.1.16-arsenal-neo121-full)，可在本地生成能直接导入的 `.mrpack` 和单独替换用的主 JAR。
 
-[下载 Opt8 补丁源码](https://github.com/Quietmirror/htl-tacz-car-opt4/archive/refs/heads/main.zip) · [下载上游交接 ZIP](https://github.com/ht1580/htl-tacz-car/releases/download/v0.1.16-arsenal-neo121-full/Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip)
+[下载 Opt9 补丁源码](https://github.com/Quietmirror/htl-tacz-car-opt4/archive/refs/heads/main.zip) · [下载上游交接 ZIP](https://github.com/ht1580/htl-tacz-car/releases/download/v0.1.16-arsenal-neo121-full/Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip)
 
-> 上游输入文件的名称带有 `Opt4`，生成的客户端为 `Opt8`。仓库只提供补丁源码和构建说明。模组 JAR、模型、贴图、音频和完整客户端均需从上游包在本地取得。
+> 上游输入文件的名称带有 `Opt4`，生成的客户端为 `Opt9`。仓库只提供补丁源码和构建说明。模组 JAR、模型、贴图、音频和完整客户端均需从上游包在本地取得。
 
 ## 生成安装包
 
@@ -22,15 +22,15 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --f
 
 | 默认输出 | 使用方式 |
 | --- | --- |
-| `Opt8-out/Arsenal-0.1.16-Opt8-Client.mrpack` | 用支持 mrpack 的启动器导入，建议新建独立实例 |
-| `Opt8-out/mods/Apex-Legends-Arsenal-0.1.16+mc1.21.1-neoforge.jar` | 已安装匹配的 0.1.16 交接客户端、Opt5、Opt6 或 Opt7 时，退出游戏并备份原文件，再替换同名主 JAR |
+| `Opt9-out/Arsenal-0.1.16-Opt9-Client.mrpack` | 用支持 mrpack 的启动器导入，建议新建独立实例 |
+| `Opt9-out/mods/Apex-Legends-Arsenal-0.1.16+mc1.21.1-neoforge.jar` | 已安装匹配的 0.1.16 交接客户端、Opt5、Opt6、Opt7 或 Opt8 时，退出游戏并备份原文件，再替换同名主 JAR |
 
 两种方式任选一种。不要把 `.mrpack` 或交接 ZIP 放进 `mods`。不要同时安装两份主 JAR，也不要混用其他版本的枪包。游戏本体、Java、NeoForge 和启动器需要自行准备。脚本不会修改现有游戏目录或启动客户端。
 
 ### 只构建主 JAR
 
 ```powershell
-py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps --jar-only --out ".\Opt8-jar"
+py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps --jar-only --out ".\Opt9-jar"
 ```
 
 若有多个 Java 版本，可追加 `--jdk "实际的 JDK 21 根目录"`。输出目录必须是新目录，重复构建时用 `--out` 换一个路径。在提供 `python3` 的系统上可以使用 `python3 -B -X utf8 ./build.py` 及相应路径。
@@ -43,16 +43,18 @@ py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps -
 - `gson-2.10.1.jar`
 
 ```powershell
-py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --libraries ".\deps" --out ".\Opt8-offline"
+py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --libraries ".\deps" --out ".\Opt9-offline"
 ```
 
 `--libraries` 与 `--fetch-deps` 二选一。使用本地目录时脚本不联网。5 项依赖只供构建使用。
 
 ## 优化内容
 
+- Opt9 将紧凑读取扩展到 TaCZ 的延迟资源管理器。只为完整校验通过的 43 个枪模和 43 个动画文件启用，校验不符的内容交回原来的 GsonHelper 解析。读取器不改动 TaCZ 的依赖文件。
+- 读取动画时按三维向量的长度预留数组空间，在当前文件内复用相同的时间标记和名称。解码小数时保留负零、有效位数和原始文本，无法精确处理的值交给 Gson。每个文件都使用独立缓冲，不共享可变的骨骼或关键帧。
 - Opt8 对原包已知枪模使用单字节输入缓冲，减少模型解析时的临时分配。遇到中文等非 ASCII 字符、内容不符或额外数据时，会把已读内容连同剩余输入完整交还 Gson。原始文件和数值精度保持不变。
 - 第一人称加色特效中使用 Minecraft 的整顶点提交接口，将位置、颜色、UV、光照和法线一起交给原版 `BufferBuilder`。对符合三角形展开顺序的顶点复用覆盖率颜色计算，逐组检查顺序。自定义接收器、子类、第三人称、导管和非加色分支保留原调用。
-- 对原始枪模的索引、坐标、法线和 UV 进行专门解析，减少重复整数和数字字符串分配。只在命名空间、资源路径、长度与完整 SHA-256 都匹配时使用。自定义模型和其他枪包沿用原有 Gson 解析。
+- 对原始枪模的索引、坐标、法线和 UV 进行专门解析，减少重复整数和数字字符串分配。只在命名空间、资源路径、长度与完整 SHA-256 都匹配时使用。自定义模型和其他枪包沿用原有 JSON 解析。
 - 在同一次第一人称持枪绘制中，复用特效挂点对同一物品显示信息的查询结果。核对物品、枪械、皮肤和进阶数据，在退出绘制或重载时清空。第三人称及未知物品类型保持原逻辑。
 - 复用已验证的浮点转换方法读取特效网格，保留原始透明度、动画和图层顺序。
 - 对符合条件的静态枪模减少中间数组和重复法线计算。动态羽翼、异常数据及未识别的布局保留原有处理。
@@ -68,19 +70,22 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --l
 | --- | --- |
 | 上游交接 ZIP | `4e72a550e3971c26756578583d02e181d336363dc40780da1856c53248afebd1` |
 | 上游客户端 mrpack | `d0681964e5d826b3c150887dfe4e76ab29bf3bb8b41659f90ea01aec33ebdb23` |
-| Opt8 主 JAR 参考值 | `911e2f97f116bffaaad85ec554e3be6822f813e0fd2927629a64630773eaa0d8` |
-| Opt8 客户端 mrpack 参考值 | `48032362b19521908dc5bde5eb6b17f99a601ee2072d00bb430683fb6e7827c9` |
+| Opt9 主 JAR 参考值 | `7add34c171c1bfd4659c4df22497839f8c41f368a77abc229ff0e81533506f07` |
+| Opt9 客户端 mrpack 参考值 | `637e4ae7b1cd3dd2d29eef2ea5e34a5e3a76bba87d70c56ee47d65f397de8d36` |
 
 参考输出使用 Windows、Python 3.14.6 和 Microsoft OpenJDK 21.0.3 构建。不同编译器和压缩库可能导致输出摘要不同。遇到输入校验错误时，请重新核对下载版本和文件完整性。
 
 | 实例 JVM 参数 | 用途 |
 | --- | --- |
-| `-Dhtltacz.disableOpt8=true` | 关闭紧凑模型读取，恢复 Opt7 路径 |
-| `-Dhtltacz.wideModelText=true` | 单独使用宽字符模型缓冲 |
-| `-Dhtltacz.disableOpt7=true` | 同时关闭 Opt7 与 Opt8，恢复 Opt6 路径 |
+| `-Dhtltacz.disableOpt9=true` | 停用新增的动画和枪模读取优化，恢复 Opt8 路径 |
+| `-Dhtltacz.stockLazyJson=true` | 恢复 TaCZ 延迟资源管理器的原始读取 |
+| `-Dhtltacz.stockAnimationJson=true` | 只恢复原始动画读取 |
+| `-Dhtltacz.disableOpt8=true` | 停用 Opt8 和 Opt9 的改动，恢复 Opt7 路径 |
+| `-Dhtltacz.wideModelText=true` | 改用宽字符模型缓冲并关闭 Opt9 的读取优化 |
+| `-Dhtltacz.disableOpt7=true` | 关闭 Opt7 至 Opt9 的改动，恢复 Opt6 路径 |
 | `-Dhtltacz.directFxVertices=true` | 单独恢复原始特效顶点提交方式 |
-| `-Dhtltacz.disableOpt6=true` | 停用从 Opt6 到 Opt8 的改动，恢复 Opt5 路径 |
-| `-Dhtltacz.stockModelJson=true` | 只恢复原版枪模 JSON 解析 |
+| `-Dhtltacz.disableOpt6=true` | 停用从 Opt6 到 Opt9 的改动，恢复 Opt5 路径 |
+| `-Dhtltacz.stockModelJson=true` | 使用原版枪模与动画 JSON 解析 |
 | `-Dhtltacz.directFxDisplay=true` | 每个特效挂点均重新查询物品显示 |
 | `-Dhtltacz.stockFxNumbers=true` | 只恢复原版特效数字读取 |
 | `-Dhtltacz.disableOpt5=true` | 恢复上游交接客户端的处理路径 |
@@ -91,8 +96,17 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --l
 
 ## 验证范围
 
-- 在 Microsoft OpenJDK 21.0.3 和 Temurin 21.0.12.1 上分别完成构建结果回读、Mixin 转换、模型解析和 CPU 顶点对照。43 个模型的完整 JSON 树、4,062,426 个小数的文本以及 float 和 double 结果与原始读取路径一致。另测了 Unicode、分段读取、截断和自定义模型的回退。
-- 对同一批 43 个模型，每个模型交替测 6 对 Opt7 与 Opt8，按模型取中位数后求和。解析与网格构造的累计线程分配从约 736.9 MiB 降到 658.1 MiB，减少 10.69%。两套 Java 的这部分耗时分别减少 3.50% 和 5.50%。这些数据仅覆盖模型读取与构造，不能据此推算整包启动时间、峰值内存或游戏帧率。
-- 已在隔离的 1.21.1 单机实例中通过 NeoForge 21.1.268 启动、进入世界并检查 8 把枪的第一人称显示。游戏内重载后再次注册 76 件皮肤，加载 8 个基础枪模。光影、联机和逐件皮肤效果尚未全面验证。
+使用 Microsoft OpenJDK 21.0.3 和 Temurin 21.0.12.1 检查完整 JSON、数值、Mixin、网格与回退路径。用 TaCZ 自带的动画反序列化器对照了 43 个动画文件中的 1,514 段动画、11,039 条骨骼记录和 694,439 个关键帧。时间、插值模式和向量分量逐项一致。未将修改后的动画或模型加入补丁仓库。
+
+下表是 Opt8 与 Opt9 在新增读取入口上的局部对照。每个文件交替测量新旧路径 6 对，先按文件取中位数再求和。枪模测试包含 43 个文件，游戏会按需使用其中一部分。
+
+| 测试项 | Opt8 累计分配 | Opt9 累计分配 | 两套 Java 的耗时降幅 |
+| --- | ---: | ---: | ---: |
+| TaCZ 延迟加载入口的枪模 JSON 读取 | 1,331.91 MiB | 570.04 MiB | 70.06% 和 68.13% |
+| 动画 JSON 读取与 TaCZ 关键帧构造 | 531.19 MiB | 314.67 MiB | 38.52% 和 40.63% |
+
+数据针对内存中已有的输入，表示这部分操作的累计分配和耗时，不能换算成整包启动时间、内存峰值或帧率。
+
+已在 Minecraft 1.21.1、NeoForge 21.1.268 独立单机实例中启动和进世界。实测覆盖 8 把基础枪的第一人称显示、连续切枪、三把新增枪开镜与换弹，以及资源重载。日志显示 76 件皮肤完成注册。实机预热后帧率接近上限，未测得稳定的帧率提升。初次采样仍有个别长帧。未全面验证逐件皮肤、联机、独立服务器和光影。
 
 非官方本地改版。原模组和各组件的署名及许可见上游发布包。

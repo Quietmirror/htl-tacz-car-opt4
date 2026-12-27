@@ -1,4 +1,4 @@
-"""从已校验的上游客户端构建并回读验证 Opt8 成品。"""
+"""从已校验的上游客户端构建并回读验证 Opt9 成品。"""
 from copy import copy
 from hashlib import file_digest, sha256
 from io import BytesIO
@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 JAR = "mods/Apex-Legends-Arsenal-0.1.16+mc1.21.1-neoforge.jar"
 CLIENT = "Arsenal-0.1.16-Opt4-Client.mrpack"
-TARGET = "Arsenal-0.1.16-Opt8-Client.mrpack"
+TARGET = "Arsenal-0.1.16-Opt9-Client.mrpack"
 CLIENT_SHA = "d0681964e5d826b3c150887dfe4e76ab29bf3bb8b41659f90ea01aec33ebdb23"
 JAR_SHA = "b2eaa6a38c53be1fd4a71bbc21ea7c9a9a59e5ab659390e794f103b5edc4a1cd"
 STAMP = (2026, 12, 28, 0, 0, 0)
@@ -20,16 +20,16 @@ EXISTING = {PREFIX + k + ".class" for k in (
 ADDED = {PREFIX + "lib/client/" + k + ".class" for k in (
     "Opt5Bake", "Opt5Bake$Pool", "Opt5Shapes", "Opt6Display", "Opt7Effects",
     "Opt6Files", "Opt6Geometry", "Opt6Geometry$Replay", "Opt6Geometry$Decimal",
-    "Opt6Geometry$AsciiReplay",
-)} | {PREFIX + "mixin/Opt6ReaderMixin.class"}
+    "Opt6Geometry$AsciiReplay", "Opt9Animation",
+)} | {PREFIX + "mixin/Opt6ReaderMixin.class", PREFIX + "mixin/Opt9AssetsMixin.class"}
 MIXINS = "htltacz.mixins.json"
-NOTE = "META-INF/arsenal-opt8.txt"
+NOTE = "META-INF/arsenal-opt9.txt"
 MANIFEST = "META-INF/MANIFEST.MF"
 INSTALL = "Arsenal-Info/INSTALL.txt"
 SUMS = "Arsenal-Info/SHA256SUMS.txt"
-MARK = b'Opt8-local based on 0.1.16 Opt4\nCompact model input, batched additive vertex attributes, validated geometry decoding, scoped FX display and numeric reads, static mesh bake, pooled columns and compact indices.\n-Dhtltacz.disableOpt8=true restores Opt7. -Dhtltacz.disableOpt7=true restores Opt6. -Dhtltacz.disableOpt6=true restores Opt5. -Dhtltacz.disableOpt5=true restores the upstream path.\nOriginal Opt4 attribution is in META-INF/arsenal-opt4.txt.\n'
+MARK = b'Opt9-local based on 0.1.16 Opt4\nVerified TaCZ animation and geometry reads. Compact model input, batched additive vertex attributes, validated geometry decoding, scoped FX display and numeric reads, static mesh bake, pooled columns and compact indices.\n-Dhtltacz.disableOpt9=true restores Opt8. -Dhtltacz.disableOpt8=true restores Opt7. -Dhtltacz.disableOpt7=true restores Opt6. -Dhtltacz.disableOpt6=true restores Opt5. -Dhtltacz.disableOpt5=true restores the upstream path.\nOriginal Opt4 attribution is in META-INF/arsenal-opt4.txt.\n'
 
-INSTALL_TEXT = """Apex Legends Arsenal 0.1.16 · Opt8 本地优化测试版
+INSTALL_TEXT = """Apex Legends Arsenal 0.1.16 · Opt9 本地优化测试版
 
 Minecraft Java 1.21.1 / NeoForge 21.1.268 / 64 位 Java 21
 以 0.1.16 Opt4 交接客户端为基础。保留上游 8 把枪、76 件皮肤、1,809 份枪包文件和另外 10 个依赖。模组 ID、内部版本号和网络协议沿用 0.1.16。
@@ -37,14 +37,15 @@ Minecraft Java 1.21.1 / NeoForge 21.1.268 / 64 位 Java 21
 新安装
 在支持 mrpack 的启动器中选择导入本地整合包，新建独立客户端实例。不要将 mrpack 当作模组放进 mods，不要混入 0.1.15 的主 JAR、资源或旧增量包。启动器、Java、游戏本体和 NeoForge 不在包内。
 
-已有 0.1.16 Opt4、Opt5、Opt6 或 Opt7 客户端
+已有 0.1.16 Opt4、Opt5、Opt6、Opt7 或 Opt8 客户端
 完全退出游戏。将原来的主 JAR 备份到实例外，用本版的同名 JAR 替换。只留一个主模组，保留 0.1.16 枪包、Core 0.1.1、Arsenal Acoustics 0.1.4 和其他配套依赖。不同版本请使用新实例。
 
 排查与回退
-遇到模型读取问题，可在该实例的 JVM 参数中添加 -Dhtltacz.disableOpt8=true 后重启，恢复 Opt7 的宽字符读取。单独使用 -Dhtltacz.wideModelText=true 也有相同效果。
-使用 -Dhtltacz.disableOpt7=true 可同时关闭 Opt7 和 Opt8，恢复 Opt6 的处理路径。只恢复原特效顶点提交用 -Dhtltacz.directFxVertices=true。
+遇到资源读取问题，可在该实例的 JVM 参数中添加 -Dhtltacz.disableOpt9=true 后重启，恢复 Opt8。只关闭动画读取优化用 -Dhtltacz.stockAnimationJson=true。恢复 TaCZ 的原始延迟读取用 -Dhtltacz.stockLazyJson=true。
+使用 -Dhtltacz.disableOpt8=true 可同时关闭 Opt8 和 Opt9，恢复 Opt7 的宽字符读取。单独使用 -Dhtltacz.wideModelText=true 也有相同效果。
+使用 -Dhtltacz.disableOpt7=true 可关闭 Opt7 至 Opt9，恢复 Opt6 的处理路径。只恢复原特效顶点提交用 -Dhtltacz.directFxVertices=true。
 使用 -Dhtltacz.disableOpt6=true 可恢复 Opt5 的处理路径。要临时恢复上游处理路径，可使用 -Dhtltacz.disableOpt5=true。
-要恢复原枪模 JSON 解析，可添加 -Dhtltacz.stockModelJson=true。要关闭特效显示查询复用，可添加 -Dhtltacz.directFxDisplay=true。
+要恢复原枪模与动画 JSON 解析，可添加 -Dhtltacz.stockModelJson=true。要关闭特效显示查询复用，可添加 -Dhtltacz.directFxDisplay=true。
 只恢复特效数字原始读取用 -Dhtltacz.stockFxNumbers=true。
 只关闭静态烘焙数组共享用 -Dhtltacz.uniqueBakes=true。只恢复宽索引用 -Dhtltacz.wideIndices=true。
 移除对应参数并重启即可恢复默认行为。完全回退请退出游戏，恢复原主 JAR 或切回原实例。
@@ -85,13 +86,13 @@ def make_jar(before, overlay):
             data = files[name] if name in EXISTING else src.read(info)
             if name == MANIFEST:
                 data = data.replace(b"Arsenal-Client-Patch: Opt4-95420b7",
-                                    b"Arsenal-Client-Patch: Opt8-local\r\nArsenal-Base-Patch: Opt4-95420b7")
+                                    b"Arsenal-Client-Patch: Opt9-local\r\nArsenal-Base-Patch: Opt4-95420b7")
             if name == MIXINS:
                 mix = json.loads(data)
                 require(mix["plugin"] == "com.htl.taczaddon.mixin.HtlMixinPlugin" and
                         len(mix["client"]) == 48 and "Opt6ReaderMixin" not in mix["client"],
                         "Mixin 清单不匹配")
-                mix["client"].append("Opt6ReaderMixin")
+                mix["client"].extend(["Opt6ReaderMixin","Opt9AssetsMixin"])
                 data = (json.dumps(mix, ensure_ascii=False, indent=2) + "\n").encode()
             dst.writestr(copy(info), data)
         for name in sorted(ADDED | {NOTE}):
@@ -103,7 +104,7 @@ def make_jar(before, overlay):
         require(set(b.namelist()) == set(a.namelist()) | ADDED | {NOTE}, "JAR 文件清单不符")
         changed = {p for p in a.namelist() if a.read(p) != b.read(p)}
         require(changed == EXISTING | {MANIFEST, MIXINS}, "JAR 修改范围不符")
-        require(b.read(NOTE) == MARK and b"Arsenal-Client-Patch: Opt8-local" in b.read(MANIFEST),
+        require(b.read(NOTE) == MARK and b"Arsenal-Client-Patch: Opt9-local" in b.read(MANIFEST),
                 "缺少版本标记")
         require(all(b.read(n) == data for n, data in files.items()), "JAR 回读不一致")
     return result
@@ -115,7 +116,7 @@ def make_pack(source, target, jar):
         require(index["versionId"] == "0.1.16-opt4" and index["files"] == [] and
                 index["dependencies"] == {"minecraft": "1.21.1", "neoforge": "21.1.268"},
                 "客户端版本不符")
-        index.update(versionId="0.1.16-opt8-local", name="Apex Legends Arsenal 0.1.16 - Opt8")
+        index.update(versionId="0.1.16-opt9-local", name="Apex Legends Arsenal 0.1.16 - Opt9")
         index["summary"] = ("Local client preview. Minecraft 1.21.1, NeoForge 21.1.268, Java 21. "
                             "Import into a new instance.")
         manifest = src.read("overrides/" + SUMS).decode("utf-8-sig").splitlines()

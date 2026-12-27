@@ -17,6 +17,7 @@ public final class Opt6Geometry {
         || Boolean.getBoolean("htltacz.stockModelJson");
     private static final boolean COMPACT = !Boolean.getBoolean("htltacz.disableOpt8")
         && !Boolean.getBoolean("htltacz.disableOpt7") && !Boolean.getBoolean("htltacz.wideModelText");
+    private static final boolean ANIMATION = !Boolean.getBoolean("htltacz.stockAnimationJson");
     private final int size, indexLimit;
     private final String checksum;
     private final int[] segments;
@@ -29,19 +30,38 @@ public final class Opt6Geometry {
             return JsonParser.parseReader(input);
         Opt6Geometry spec=Opt6Files.lookup(id.getPath());
         if (spec==null) return JsonParser.parseReader(input);
-        try {return COMPACT ? spec.ascii(input) : spec.read(input);} catch(IOException e) {throw new JsonIOException(e);}
+        try {return COMPACT ? spec.ascii(input,null) : spec.read(input);} catch(IOException e) {throw new JsonIOException(e);}
     }
-    private JsonElement ascii(Reader source) throws IOException {
-        // A loaded model may be replaced by a custom resource. Buffer ASCII
+    // TaCZ also reads these files via its lazy resource manager. Only replace
+    // the built-in JsonElement adapter for a verified Arsenal model or animation.
+    // Preserve GsonHelper's own leniency, EOF handling and errors on fallback.
+    public static Object lazy(Gson gson,Reader input,Class<?> type,boolean lenient,ResourceLocation id)
+            throws IOException {
+        if (OFF || !COMPACT || gson==null || type!=JsonElement.class || !lenient || id==null ||
+                !"htl_arms".equals(id.getNamespace()))
+            return net.minecraft.util.GsonHelper.fromJson(gson,input,type,lenient);
+        String path=id.getPath();
+        Opt6Geometry spec=Opt6Files.lookup(path);
+        if(spec==null && ANIMATION && path.startsWith("animations/"))spec=Opt6Files.animation(path);
+        if(spec==null)return net.minecraft.util.GsonHelper.fromJson(gson,input,type,lenient);
+        return spec.ascii(input,gson);
+    }
+    private static JsonElement replay(Gson gson,Reader data) {
+        return gson==null ? JsonParser.parseReader(data)
+            : net.minecraft.util.GsonHelper.fromJson(gson,data,JsonElement.class,true);
+    }
+
+    private JsonElement ascii(Reader source,Gson fallback) throws IOException {
+        // A loaded resource may be replaced by a custom resource. Buffer ASCII
         // characters compactly and replay all consumed input on any mismatch.
         byte[] data=new byte[size];
         char[] scratch=new char[8192];
         int length=0;
         while(length<size) {
             int n=source.read(scratch,0,Math.min(scratch.length,size-length));
-            if(n<=0)return JsonParser.parseReader(new AsciiReplay(data,length,scratch,0,n<0?Reader.nullReader():source));
+            if(n<=0)return replay(fallback,new AsciiReplay(data,length,scratch,0,n<0?Reader.nullReader():source));
             for(int j=0;j<n;j++) {
-                if(scratch[j]>127)return JsonParser.parseReader(new AsciiReplay(data,length,scratch,n,source));
+                if(scratch[j]>127)return replay(fallback,new AsciiReplay(data,length,scratch,n,source));
                 data[length+j]=(byte)scratch[j];
             }
             length+=n;
@@ -49,11 +69,11 @@ public final class Opt6Geometry {
         int extra=source.read(scratch,0,1);
         // The byte[] overload is specialized from the char[] decoder by build.py.
         if(extra<0 && verified(data)) {
-            try {return assemble(data);} catch(RuntimeException unsupported) {
+            try {return segments==null ? Opt9Animation.read(data) : assemble(data);} catch(RuntimeException unsupported) {
                 // A different Gson implementation may reject a sized shape.
             }
         }
-        return JsonParser.parseReader(new AsciiReplay(data,length,scratch,Math.max(extra,0),extra<0?Reader.nullReader():source));
+        return replay(fallback,new AsciiReplay(data,length,scratch,Math.max(extra,0),extra<0?Reader.nullReader():source));
     }
     private boolean verified(byte[] data) {
         try {

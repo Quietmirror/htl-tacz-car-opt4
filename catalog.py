@@ -1,4 +1,4 @@
-"""从原始枪模生成筛选条件，不存储或替代任何顶点内容。"""
+"""从原始枪模和动画生成筛选条件，不存储或替代任何顶点内容。"""
 import json
 import re
 from hashlib import sha256
@@ -68,6 +68,16 @@ def generate(client, dest):
                 cases.append(f'            case {key} -> {label}();')
                 files.append(f'    private static Opt6Geometry {label}() {{ return new Opt6Geometry({len(raw)}, '
                              f'"{sha256(raw).hexdigest()}", {max_index}, new int[]{{{indices}}}); }}')
+        animations = []
+        folder = "overrides/tacz/htl_arms/assets/htl_arms/animations/"
+        for path in sorted(p for p in z.namelist() if p.startswith(folder) and p.endswith(".json")):
+            raw = z.read(path)
+            require(raw.isascii() and b"\\" not in raw and isinstance(json.loads(raw).get("animations"), dict),
+                    "无法验证动画结构 " + path)
+            key = json.dumps(path.split("/assets/htl_arms/")[1], ensure_ascii=True)
+            animations.append(f'            case {key} -> new Opt6Geometry({len(raw)}, '
+                              f'"{sha256(raw).hexdigest()}", 0, null);')
+        require(len(animations) == 43, "动画索引清单不匹配")
     require(eligible == 990 and len(shapes) == 652, "无法匹配目标网格")
     java = ("package com.htl.taczaddon.lib.client;\n\nfinal class Opt5Shapes {\n"
             "    private Opt5Shapes() {}\n    private static final long[] KEYS = {\n")
@@ -80,5 +90,7 @@ def generate(client, dest):
     keys = ("package com.htl.taczaddon.lib.client;\nfinal class Opt6Files {\n"
             "    static Opt6Geometry lookup(String path) {\n        return switch(path) {\n"
             + "\n".join(cases) + "\n            default -> null;\n        };\n    }\n"
+            + "    static Opt6Geometry animation(String path) {\n        return switch(path) {\n"
+            + "\n".join(animations) + "\n            default -> null;\n        };\n    }\n"
             + "\n".join(files) + "\n}\n")
     dest.with_name("Opt6Files.java").write_text(keys, "utf-8")
