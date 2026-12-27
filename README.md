@@ -1,12 +1,12 @@
-# Apex Legends Arsenal · Opt10 性能补丁
+# Apex Legends Arsenal · Opt11 性能与转枪修复补丁
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.268 · Arsenal 0.1.16 · Java 21**
 
-本仓库当前只维护 Opt10。补丁针对 [ht1580 的 0.1.16 交接测试版](https://github.com/ht1580/htl-tacz-car/releases/tag/v0.1.16-arsenal-neo121-full)，可在本地生成能直接导入的 `.mrpack` 和单独替换用的主 JAR。
+本仓库当前只维护 Opt11。补丁针对 [ht1580 的 0.1.16 交接测试版](https://github.com/ht1580/htl-tacz-car/releases/tag/v0.1.16-arsenal-neo121-full)，可在本地生成能直接导入的 `.mrpack` 和单独替换用的主 JAR。
 
-[下载 Opt10 补丁源码](https://github.com/Quietmirror/htl-tacz-car-opt4/archive/refs/heads/main.zip) · [下载上游交接 ZIP](https://github.com/ht1580/htl-tacz-car/releases/download/v0.1.16-arsenal-neo121-full/Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip)
+[下载 Opt11 补丁源码](https://github.com/Quietmirror/htl-tacz-car-opt4/archive/refs/heads/main.zip) · [下载上游交接 ZIP](https://github.com/ht1580/htl-tacz-car/releases/download/v0.1.16-arsenal-neo121-full/Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip)
 
-> 上游输入文件的名称带有 `Opt4`，生成的客户端为 `Opt10`。仓库只提供补丁源码和构建说明。模组 JAR、模型、贴图、音频和完整客户端均需从上游包在本地取得。
+> 上游输入文件的名称带有 `Opt4`，生成的客户端为 `Opt11`。仓库只提供补丁源码和构建说明。模组 JAR、模型、贴图、音频和完整客户端均需从上游包在本地取得。
 
 ## 生成安装包
 
@@ -22,15 +22,15 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --f
 
 | 默认输出 | 使用方式 |
 | --- | --- |
-| `Opt10-out/Arsenal-0.1.16-Opt10-Client.mrpack` | 用支持 mrpack 的启动器导入，建议新建独立实例 |
-| `Opt10-out/mods/Apex-Legends-Arsenal-0.1.16+mc1.21.1-neoforge.jar` | 已安装匹配的 0.1.16 交接客户端、Opt5、Opt6、Opt7、Opt8 或 Opt9 时，退出游戏并备份原文件，再替换同名主 JAR |
+| `Opt11-out/Arsenal-0.1.16-Opt11-Client.mrpack` | 用支持 mrpack 的启动器导入，建议新建独立实例 |
+| `Opt11-out/mods/Apex-Legends-Arsenal-0.1.16+mc1.21.1-neoforge.jar` | 已安装匹配的 0.1.16 交接客户端、Opt5、Opt6、Opt7、Opt8、Opt9 或 Opt10 时，退出游戏并备份原文件，再替换同名主 JAR |
 
 两种方式任选一种。不要把 `.mrpack` 或交接 ZIP 放进 `mods`。不要同时安装两份主 JAR，也不要混用其他版本的枪包。游戏本体、Java、NeoForge 和启动器需要自行准备。脚本不会修改现有游戏目录或启动客户端。
 
 ### 只构建主 JAR
 
 ```powershell
-py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps --jar-only --out ".\Opt10-jar"
+py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps --jar-only --out ".\Opt11-jar"
 ```
 
 若有多个 Java 版本，可追加 `--jdk "实际的 JDK 21 根目录"`。输出目录必须是新目录，重复构建时用 `--out` 换一个路径。在提供 `python3` 的系统上可以使用 `python3 -B -X utf8 ./build.py` 及相应路径。
@@ -43,13 +43,15 @@ py -3 -B -X utf8 .\build.py ".\Arsenal-0.1.16-Opt4-Client.mrpack" --fetch-deps -
 - `gson-2.10.1.jar`
 
 ```powershell
-py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --libraries ".\deps" --out ".\Opt10-offline"
+py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --libraries ".\deps" --out ".\Opt11-offline"
 ```
 
 `--libraries` 与 `--fetch-deps` 二选一。使用本地目录时脚本不联网。5 项依赖只供构建使用。
 
 ## 优化内容
 
+- Opt11 修复和平捍卫者开火后拉栓时，手臂突然倒挂、枪身横向翻转的问题。原来的第一人称瞄具调平会在转枪中途改变整套手和枪的朝向。现在沿用上游枪械 ID 判断，仅让和平捍卫者当前正在播放的 `bolt` 动作跳过调平，包括按住瞄准键和动作过渡。动作结束后恢复原有瞄准处理。
+- 原皮和各款皮肤沿用自己的动画。没有添加或替换关键帧，没有改动拉栓时长、枪栓配件倍率、射击间隔、弹药和后坐力。打空最后一发时仍按枪包规则处理。
 - Opt10 在 TaCZ 资源预加载线程首次解析并校验原包枪模后，尝试提前加载 23 个首发时用到的类，覆盖枪口、粒子、弹壳和后坐力。仅尝试一次，使用 `Class.forName(..., false, loader)`，不要求执行目标类的静态初始化。没有新增线程。非目标线程、没有匹配的枪模或关闭优化时维持原路径。
 - Opt9 将紧凑读取扩展到 TaCZ 的延迟资源管理器。只为完整校验通过的 43 个枪模和 43 个动画文件启用，校验不符的内容交回原来的 GsonHelper 解析。读取器不改动 TaCZ 的依赖文件。
 - 读取动画时按三维向量的长度预留数组空间，在当前文件内复用相同的时间标记和名称。解码小数时保留负零、有效位数和原始文本，无法精确处理的值交给 Gson。每个文件都使用独立缓冲，不共享可变的骨骼或关键帧。
@@ -71,22 +73,23 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --l
 | --- | --- |
 | 上游交接 ZIP | `4e72a550e3971c26756578583d02e181d336363dc40780da1856c53248afebd1` |
 | 上游客户端 mrpack | `d0681964e5d826b3c150887dfe4e76ab29bf3bb8b41659f90ea01aec33ebdb23` |
-| Opt10 主 JAR 参考值 | `79d089d9883d71a926b6ef1140fd6407d20585cd081637bc6245702b2c7be0a1` |
-| Opt10 客户端 mrpack 参考值 | `d46d5235627e1b4a0fff5f45cd2359cccf4f90430d862f63ce92a9e968e2e5d2` |
+| Opt11 主 JAR 参考值 | `6216382d13877b89a1ac497ea4ef91a9eed13a67bdd4a66f306c307560eb1442` |
+| Opt11 客户端 mrpack 参考值 | `65ca8f24e695fc20622933cdb10f835cddba2339fedafb91ac2600861382cda2` |
 
 参考输出使用 Windows、Python 3.14.6 和 Microsoft OpenJDK 21.0.3 构建。不同编译器和压缩库可能导致输出摘要不同。遇到输入校验错误时，请重新核对下载版本和文件完整性。
 
 | 实例 JVM 参数 | 用途 |
 | --- | --- |
-| `-Dhtltacz.disableOpt10=true` | 关闭首发相关类的提前加载，恢复 Opt9 路径 |
-| `-Dhtltacz.disableOpt9=true` | 关闭 Opt9、Opt10 的改动，恢复 Opt8 路径 |
+| `-Dhtltacz.disableOpt11=true` | 关闭转枪修复，恢复 Opt10 路径 |
+| `-Dhtltacz.disableOpt10=true` | 关闭转枪修复和首发相关类的提前加载，恢复 Opt9 路径 |
+| `-Dhtltacz.disableOpt9=true` | 关闭 Opt9 至 Opt11 的改动，恢复 Opt8 路径 |
 | `-Dhtltacz.stockLazyJson=true` | 恢复 TaCZ 延迟资源管理器的原始读取 |
 | `-Dhtltacz.stockAnimationJson=true` | 只恢复原始动画读取 |
-| `-Dhtltacz.disableOpt8=true` | 停用 Opt8 至 Opt10 的改动，恢复 Opt7 路径 |
-| `-Dhtltacz.wideModelText=true` | 改用宽字符模型缓冲，同时关闭 Opt9 和 Opt10 的改动 |
-| `-Dhtltacz.disableOpt7=true` | 关闭 Opt7 至 Opt10 的改动，恢复 Opt6 路径 |
+| `-Dhtltacz.disableOpt8=true` | 停用 Opt8 至 Opt11 的改动，恢复 Opt7 路径 |
+| `-Dhtltacz.wideModelText=true` | 改用宽字符模型缓冲，关闭 Opt9 和 Opt10 的读取及预加载优化，保留转枪修复 |
+| `-Dhtltacz.disableOpt7=true` | 关闭 Opt7 至 Opt11 的改动，恢复 Opt6 路径 |
 | `-Dhtltacz.directFxVertices=true` | 单独恢复原始特效顶点提交方式 |
-| `-Dhtltacz.disableOpt6=true` | 停用从 Opt6 到 Opt10 的改动，恢复 Opt5 路径 |
+| `-Dhtltacz.disableOpt6=true` | 停用从 Opt6 到 Opt11 的改动，恢复 Opt5 路径 |
 | `-Dhtltacz.stockModelJson=true` | 使用原版枪模与动画 JSON 解析，同时关闭首发提前加载 |
 | `-Dhtltacz.directFxDisplay=true` | 每个特效挂点均重新查询物品显示 |
 | `-Dhtltacz.stockFxNumbers=true` | 只恢复原版特效数字读取 |
@@ -96,9 +99,45 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --l
 
 修改参数后请重启客户端。要完全回退，退出游戏并恢复备份的原始主 JAR，或切回原实例。
 
+## 可选的实机设置
+
+如果使用 Windows、Java 21 和 PCL 2.13.0.1，可以在单个实例中尝试以下设置。安装包不会更改垃圾收集器和启动器参数。普通游玩没有明显长帧时可以保持原设置。
+
+1. 在 PCL 选中客户端，打开 **版本设置 → 设置 → 高级选项**。记下这个实例原来的设置。
+2. 将 **内存管理** 设为 **尽量使用分代 ZGC**。测试时的最大堆约为 3.8 GiB。保留正常的最大堆余量。
+3. 在 **Java 虚拟机参数** 中追加下面一行。仅适用于这里实测的 Java 21 分代 ZGC 配置，已有冲突选项时先核对。不要同时强制指定 G1 和 ZGC。
+
+```text
+-XX:SoftMaxHeapSize=2048m -XX:ZUncommitDelay=20
+```
+
+4. 完全退出客户端后重新启动。要撤销，移除刚才追加的两项并恢复该实例原来的内存管理选项，再重启客户端。
+
+这里的 2 GiB 是 Java 堆的软目标，允许超过此值。不要把最大堆直接改成 2 GiB。第二项参数允许 Java 在内存空闲 20 秒后尝试归还它。将最小堆和最大堆设成相同值会妨碍归还。具体含义见 [Java 21 ZGC 调优指南](https://docs.oracle.com/en/java/javase/21/gctuning/z-garbage-collector2.html)。
+
+同机在 Opt10 的独立单机实例里比较了分代 ZGC 默认设置和附加以上两项参数的设置。各进行 12 段约 10 秒的预热后采样，包含连续切枪和持枪。前一组 14,155 帧，后一组 14,156 帧，均未录到超过 33.3 毫秒的帧。进程工作集中位数分别为 4,625 与 2,858 MiB。启动器自动分配的最大堆分别为 3,788 与 3,892 MiB，其他整合包可能不同。增加这两项参数后，另测的两次资源重载中观察到一次约 17.5 毫秒的渲染线程分配等待。推荐先保留备份，只在遇到相关停顿时尝试。
+
 ## 验证范围
 
-在两个隔离的单机实例里，用同一份 Opt10 主 JAR 分别开启和关闭预加载，各启动 3 次，每次先轮换 3 把带皮肤武器，再依次开火和换弹。开启时 3 次都在 TaCZ 预加载线程中观察到全部 23 个目标类的加载，事件耗时之和分别为 31.83、13.58 和 23.71 毫秒。这些工作移到资源加载阶段，可能增加该阶段的耗时。
+### 和平捍卫者的动作
+
+用独立实例比较同一枪包的第一人称姿态。诊断记录取每次开火后 1.56 秒内，模型 `camera` 节点最终变换的 X 轴在画面平面上的角度。用相邻记录间跨越 ±180° 的最短角差，检查额外的整体横滚。表中是每次记录的最大值，不代表枪械动画本身转过的角度。动作和时长仍由枪包决定。
+
+| 实测外观 | 腰射两次 | 持续瞄准两次 |
+| --- | --- | --- |
+| 原皮 | 4.2°、3.9° | 4.5°、4.1° |
+| 激流捕食者 | 3.4°、2.6° | 3.3°、2.8° |
+| 激流捕食者进化 | 4.6°、4.7° | 5.6°、5.3° |
+
+使用相同的进化版皮肤时，Opt10 对照的腰射和开镜分别记录到 175.9° 和 174.8° 的跳变。原皮在修复仅覆盖两款皮肤的中间版本中，开镜也出现了 178.6° 的跳变，所以最终改为按枪械 ID 识别。持枪位置仍随原动作移动，转动中枪托或前臂可能经过画面边缘。诊断采样代码未包含在补丁中。
+
+在两套 Java 21 上分别对构建出的判断方法执行 1,974 种模拟组合。与 Opt10 比较，14 项预期差异均属于和平捍卫者的活动 `bolt` 轨道。禁用 Opt11 时差异为零。此检查不能代替对所有皮肤、配件和光影的实机验证。
+
+另用正式安装包在无动作诊断代码的独立单机实例启动并进世界，检查腰射、开镜、打空、换弹与资源重载。安装包内 1,809 份枪包资源和 10 个依赖 JAR 均与上游一致。
+
+### 保留的加载优化
+
+以下数据来自上一版。在两个隔离的单机实例里，用同一份 Opt10 主 JAR 分别开启和关闭预加载，各启动 3 次，每次先轮换 3 把带皮肤武器，再依次开火和换弹。开启时 3 次都在 TaCZ 预加载线程中观察到全部 23 个目标类的加载，事件耗时之和分别为 31.83、13.58 和 23.71 毫秒。这些工作移到资源加载阶段，可能增加该阶段的耗时。
 
 接着用 Java Flight Recorder 跟踪渲染线程。后两组记录所有类加载事件，关闭时每次都在开火期间观察到 23 个目标类的加载，耗时合计分别为 6.07 和 9.61 毫秒。开启时两次均为 0 个。第一组只记录耗时至少 0.25 毫秒的事件，关闭时观察到 13 个，开启时为 0 个。事件耗时的总和不能直接视为某一帧的耗时变化。首轮射击仍可能遇到长帧。小帮手首次射击所在的 10 秒内，三组最长帧依次从 21.61、47.03、48.63 毫秒变为 17.40、41.69、49.33 毫秒，未观察到一致的下降。
 
@@ -113,6 +152,6 @@ py -3 -B -X utf8 .\build.py ".\Apex-Legends-Arsenal-0.1.16-Opt4-Handoff.zip" --l
 
 数据针对内存中已有的输入，表示这部分操作的累计分配和耗时，不能换算成整包启动时间、内存峰值或帧率。
 
-已在 Minecraft 1.21.1、NeoForge 21.1.268 独立单机实例中启动和进世界。实测覆盖 8 把基础枪的第一人称显示、连续切枪、小帮手、专注和和平捍卫者的开镜射击与换弹，以及资源重载。三把枪的测试皮肤在重启后仍能显示。日志显示 76 件皮肤完成注册。预热后帧率接近上限，未测得稳定的帧率提升。未逐件验证 76 件皮肤，也未测试联机、独立服务器和光影。
+此前的 Opt10 已在 Minecraft 1.21.1、NeoForge 21.1.268 独立单机实例中启动和进世界。当时实测覆盖 8 把基础枪的第一人称显示、连续切枪、小帮手、专注和和平捍卫者的开镜射击与换弹，以及资源重载。三把枪的测试皮肤在重启后仍能显示。日志显示 76 件皮肤完成注册。预热后帧率接近上限，未测得稳定的帧率提升。未逐件验证 76 件皮肤，也未测试联机、独立服务器和光影。
 
 非官方本地改版。原模组和各组件的署名及许可见上游发布包。

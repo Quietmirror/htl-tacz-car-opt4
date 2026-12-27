@@ -1,4 +1,4 @@
-"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt10。"""
+"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt11。"""
 import argparse
 from hashlib import file_digest
 import os
@@ -50,6 +50,7 @@ def effect_types(folder):
             "public static native int kills(net.minecraft.world.item.ItemStack s);",
         "com.htl.taczaddon.lib.client.MeshPass": "public static boolean active;",
         "com.mojang.blaze3d.systems.RenderSystem": "public static native boolean isOnRenderThread();",
+        "com.htl.taczaddon.arms.Peacekeeper": "public static native boolean is(net.minecraft.world.item.ItemStack s);",
         "com.tacz.guns.client.resource.GunDisplayInstance": "",
         "com.tacz.guns.api.TimelessAPI": (
             "public static native java.util.Optional<com.tacz.guns.client.resource.GunDisplayInstance>"
@@ -166,7 +167,7 @@ def compile_patch(args, wd, client, raw):
     original = wd / "original.jar"
     original.write_bytes(raw)
     scripts = [ROOT / "patch" / (name + ".java")
-               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt7Effects", "Opt9Animation", "Weave")]
+               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt7Effects", "Opt9Animation", "Opt11Spin", "Weave")]
     scripts.append(model_reader(build))
     classes = build / "classes"
     subprocess.run([javac, "-proc:none", "-encoding", "UTF-8", "-source", "21", "-target", "21",
@@ -182,7 +183,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="上游原始交接 ZIP 或内层 mrpack")
     parser.add_argument("--jdk", type=Path, default=os.getenv("JAVA_HOME"), help="JDK 21 根目录")
-    parser.add_argument("--out", type=Path, default=Path("Opt10-out"), help="输出到新目录")
+    parser.add_argument("--out", type=Path, default=Path("Opt11-out"), help="输出到新目录")
     parser.add_argument("--jar-only", action="store_true", help="仅生成主 JAR")
     deps = parser.add_mutually_exclusive_group(required=True)
     deps.add_argument("--fetch-deps", action="store_true", help="下载并校验 5 项依赖")

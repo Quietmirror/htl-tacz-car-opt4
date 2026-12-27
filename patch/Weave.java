@@ -239,13 +239,67 @@ public class Weave implements Opcodes {
         targets.visitEnd(); mix.visit("remap",false);mix.visitEnd();
         w.visitEnd();emit(name,w.toByteArray());
     }
+    // Reuse the original action guard's running tracks and transition
+    // targets. Only the Peacekeeper's bolt should count while aiming.
+    static void patchSpin(ZipFile z)throws Exception {
+        String name=PKG+"mixin/CarGunMotionMixin", spin=LIB+"Opt11Spin";
+        ClassNode c=read(entry(z,name));
+        MethodNode guard=one(c,"hasActionPose");
+        check(guard.desc.equals("("+ITEM+"F)Z") && (guard.access & (ACC_PRIVATE|ACC_STATIC))==
+              (ACC_PRIVATE|ACC_STATIC) && guard.maxLocals==9,"action guard signature");
+        check(Arrays.stream(one(c,"htltacz$alignInView").instructions.toArray()).filter(op->
+              op instanceof MethodInsnNode m && m.owner.equals(name) && m.name.equals(guard.name)
+              && m.desc.equals(guard.desc) && m.getOpcode()==INVOKESTATIC).count()==1,
+              "sight alignment guard");
+        var ops=Arrays.stream(guard.instructions.toArray()).filter(x->x.getOpcode()>=0).toList();
+        check(ops.get(0) instanceof VarInsnNode aim && aim.getOpcode()==FLOAD && aim.var==1 &&
+              ops.get(1) instanceof LdcInsnNode ads && Float.valueOf(.78f).equals(ads.cst) &&
+              ops.get(2).getOpcode()==FCMPL && ops.get(3).getOpcode()==IFLT &&
+              ops.get(4).getOpcode()==ICONST_0 && ops.get(5).getOpcode()==IRETURN,
+              "ADS threshold");
+        LabelNode scan=((JumpInsnNode)ops.get(3)).label;
+        LabelNode yes=null, again=null;
+        AbstractInsnNode site=null;
+        for(int i=2;i+3<ops.size();i++){
+            if(ops.get(i) instanceof MethodInsnNode run && run.name.equals("isRunning") &&
+               ops.get(i+1).getOpcode()==IFNE && ops.get(i+2).getOpcode()==GOTO){
+                check(again==null,"running track"); again=((JumpInsnNode)ops.get(i+2)).label;
+            }
+            if(ops.get(i) instanceof LdcInsnNode test && "reload".equals(test.cst)){
+                check(site==null && ops.get(i-2) instanceof VarInsnNode set && set.getOpcode()==ASTORE &&
+                      set.var==8 && ops.get(i-1) instanceof VarInsnNode clip && clip.getOpcode()==ALOAD &&
+                      clip.var==8 && ops.get(i+1) instanceof MethodInsnNode fn &&
+                      fn.name.equals("startsWith") && ops.get(i+2).getOpcode()==IFNE,"clip check");
+                site=ops.get(i-1);yes=((JumpInsnNode)ops.get(i+2)).label;
+            }
+        }
+        check(site!=null && again!=null && yes!=null,"pose guard offsets");
+        // Bypass the ADS early return only for this gun. Keep every original
+        // action predicate disabled in ADS, including after a bolt ends.
+        InsnList high=new InsnList();
+        high.add(new VarInsnNode(ALOAD,0));
+        high.add(new MethodInsnNode(INVOKESTATIC,spin,"target","("+ITEM+")Z",false));
+        high.add(new JumpInsnNode(IFNE,scan));
+        guard.instructions.insertBefore(ops.get(4),high);
+        InsnList active=new InsnList();
+        active.add(new VarInsnNode(ALOAD,8));
+        active.add(new VarInsnNode(ALOAD,0));
+        active.add(new MethodInsnNode(INVOKESTATIC,spin,"playing","(Ljava/lang/String;"+ITEM+")Z",false));
+        active.add(new JumpInsnNode(IFNE,yes));
+        active.add(new VarInsnNode(FLOAD,1));
+        active.add(new LdcInsnNode(.78f));
+        active.add(new InsnNode(FCMPL));
+        active.add(new JumpInsnNode(IFGE,again));
+        guard.instructions.insertBefore(site,active);
+        output(c);
+    }
     public static void main(String[] args)throws Exception{
         try(ZipFile z=new ZipFile(args[0])){
-            patchPlugin(z);patchReset(z);compactPlans(z);patchEffects(z);
+            patchPlugin(z);patchReset(z);compactPlans(z);patchEffects(z);patchSpin(z);
             optionalReader(z,"Opt6ReaderMixin","com.example.taczmeshloader.tacz.TaczPolyMeshGunModel");
             optionalReader(z,"Opt9AssetsMixin","com.tacz.guns.resource.manager.LazyJsonDataManager");
             for(String name:List.of(BAKE,BAKE+"$Pool",LIB+"Opt5Shapes",DISPLAY,
-                    LIB+"Opt7Effects",LIB+"Opt9Animation",LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal",
+                    LIB+"Opt7Effects",LIB+"Opt9Animation",LIB+"Opt11Spin",LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal",
                     LIB+"Opt6Geometry$AsciiReplay")){
                 check(z.getEntry(name+".class")==null,"already exists");
                 emit(name,Files.readAllBytes(BIN.resolve(name+".class")));
