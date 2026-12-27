@@ -12,6 +12,9 @@ public class Weave implements Opcodes {
     static final String PLUGIN=PKG+"mixin/HtlMixinPlugin", HOOK=PKG+"mixin/Opt5Hook";
     static final String LIB=PKG+"lib/client/", INDEX=LIB+"IndexedMesh", BAKE=LIB+"Opt5Bake";
     static final String PLAN=INDEX+"$Plan", CACHE=INDEX+"$Cache", SMALL=LIB+"Opt5Plan";
+    static final String FX=LIB+"GunFx", DISPLAY=LIB+"Opt6Display";
+    static final String HELD=PKG+"mixin/BedrockGunModelMixin";
+    static final String ITEM="Lnet/minecraft/world/item/ItemStack;";
     static final Path BIN=Path.of("build/classes"), OUT=Path.of("build/overlay");
     public static void check(boolean ok,String msg) { if(!ok)throw new IllegalStateException(msg); }
     static ClassNode read(byte[] b) {
@@ -52,11 +55,11 @@ public class Weave implements Opcodes {
             new ClassRemapper(code,new SimpleRemapper(ASM9,HOOK,PLUGIN)),0);
         check(original.methods.stream().noneMatch(m->m.name.startsWith("opt5$")),"already patched");
         int copied=0;
-        for(MethodNode m:code.methods) if(m.name.startsWith("opt5$")){
+        for(MethodNode m:code.methods) if(m.name.startsWith("opt5$")||m.name.startsWith("opt6$")){
             m.access=ACC_PRIVATE|ACC_STATIC;
             original.methods.add(m);copied++;
         }
-        check(copied==4,"expected hook methods");
+        check(copied==5,"expected hook methods");
         var layout=one(original,"opt$layout");
         int prev=0;
         for (var op:layout.instructions.toArray()) if (op instanceof MethodInsnNode mi &&
@@ -67,6 +70,11 @@ public class Weave implements Opcodes {
         }
         check(prev==2,"layout references");
         var m=one(original,"preApply");
+        var extra=new InsnList();
+        extra.add(new VarInsnNode(ALOAD,2));
+        extra.add(new VarInsnNode(ALOAD,3));
+        extra.add(new MethodInsnNode(INVOKESTATIC,PLUGIN,"opt6$model","(Lorg/objectweb/asm/tree/ClassNode;Ljava/lang/String;)V",false));
+        m.instructions.insert(extra);
         int sites=0;
         for(AbstractInsnNode i:m.instructions.toArray()) if(i instanceof MethodInsnNode call &&
             call.owner.equals(PLUGIN)&&call.name.equals("opt$bind")) {
@@ -152,10 +160,67 @@ public class Weave implements Opcodes {
         }
         check(sites==1,"charge actual size");output(cache);
     }
+    static void patchEffects(ZipFile z)throws Exception{
+        ClassNode held=read(entry(z,HELD)), fx=read(entry(z,FX));
+        MethodNode scope=one(held,"htl$clearSight");
+        check(scope.desc.startsWith("(Lcom/tacz/guns/client/model/BedrockGunModel;"+
+                "Lcom/mojang/blaze3d/vertex/PoseStack;"+ITEM),"held stack slot");
+        int fields=0,clears=0;
+        for(var i:scope.instructions.toArray()){
+            if(i instanceof MethodInsnNode call && call.owner.equals(FX)&&call.name.equals("opt$dropClips")){
+                scope.instructions.insertBefore(i,new MethodInsnNode(INVOKESTATIC,DISPLAY,"end","()V",false));
+                clears++;
+            }
+            if(i instanceof FieldInsnNode f && f.getOpcode()==PUTSTATIC && f.owner.equals(LIB+"MeshPass")
+                && f.name.equals("active") && fields++==0){
+                InsnList add=new InsnList();
+                add.add(new VarInsnNode(ALOAD,3));
+                add.add(new MethodInsnNode(INVOKESTATIC,DISPLAY,"begin","("+ITEM+")V",false));
+                scope.instructions.insert(i,add);
+            }
+        }
+        check(fields==3 && clears==3 && scope.tryCatchBlocks.size()==2,"held entry/normal/exception");
+        int queries=0,reads=0;
+        for(MethodNode m:fx.methods){
+            if(m.name.equals("render")){
+                for(var op:m.instructions.toArray()) if(op instanceof MethodInsnNode mi &&
+                    mi.getOpcode()==INVOKESTATIC && mi.owner.equals("com/tacz/guns/api/TimelessAPI") &&
+                    mi.name.equals("getGunDisplay") && mi.desc.equals("("+ITEM+")Ljava/util/Optional;")){
+                    mi.owner=DISPLAY;mi.name="resolve";queries++;
+                }
+            }else if(m.name.equals("lambda$mesh$0")){
+                for(var op:m.instructions.toArray()) if(op instanceof MethodInsnNode mi &&
+                    mi.getOpcode()==INVOKEVIRTUAL && mi.owner.equals("com/google/gson/JsonElement") &&
+                    mi.name.equals("getAsFloat") && mi.desc.equals("()F")){
+                    m.instructions.set(mi,new MethodInsnNode(INVOKESTATIC,BAKE,"fxNumber","(Lcom/google/gson/JsonElement;)F",false));
+                    reads++;
+                }
+            }
+        }
+        check(queries==1 && reads==1,"unexpected FX sites");
+        for(String name:List.of("reset","beginFrame"))
+            one(fx,name).instructions.insert(new MethodInsnNode(INVOKESTATIC,DISPLAY,"end","()V",false));
+        output(held);output(fx);
+    }
+    // A client-only, optional target selects the existing plugin. No dependency
+    // on shader mods and no injection into the game's global JSON reader.
+    static void optionalModelReader(ZipFile z)throws Exception{
+        String name=PKG+"mixin/Opt6ReaderMixin";
+        check(z.getEntry(name+".class")==null,"unexpected reader mixin");
+        ClassWriter w=new ClassWriter(0);
+        w.visit(V21,ACC_PUBLIC|ACC_SUPER|ACC_ABSTRACT,name,null,"java/lang/Object",null);
+        w.visitAnnotation("Lorg/spongepowered/asm/mixin/Pseudo;",false).visitEnd();
+        AnnotationVisitor mix=w.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;",false);
+        AnnotationVisitor targets=mix.visitArray("targets");
+        targets.visit(null,"com.example.taczmeshloader.tacz.TaczPolyMeshGunModel");
+        targets.visitEnd(); mix.visit("remap",false);mix.visitEnd();
+        w.visitEnd();emit(name,w.toByteArray());
+    }
     public static void main(String[] args)throws Exception{
         try(ZipFile z=new ZipFile(args[0])){
-            patchPlugin(z);patchReset(z);compactPlans(z);
-            for(String name:List.of(BAKE,BAKE+"$Pool",LIB+"Opt5Shapes")){
+            patchPlugin(z);patchReset(z);compactPlans(z);patchEffects(z);optionalModelReader(z);
+            for(String name:List.of(BAKE,BAKE+"$Pool",LIB+"Opt5Shapes",DISPLAY,
+                    LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal")){
                 check(z.getEntry(name+".class")==null,"already exists");
                 emit(name,Files.readAllBytes(BIN.resolve(name+".class")));
             }

@@ -1,4 +1,4 @@
-"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt5。"""
+"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt6。"""
 import argparse
 from hashlib import file_digest
 import os
@@ -33,6 +33,36 @@ public interface VertexConsumer {
                    int overlay, int light, float nx, float ny, float nz);
 }
 """
+
+
+def effect_types(folder):
+    """生成只用于编译的接口签名，运行时只使用上游提供的实现。"""
+    declarations = {
+        "net.minecraft.world.item.Item": "",
+        "net.minecraft.world.item.ItemStack": "public native Item getItem();",
+        "net.minecraft.resources.ResourceLocation": "public native String getNamespace(); public native String getPath();",
+        "net.minecraft.nbt.CompoundTag": "public native String getString(String name);",
+        "com.htl.arsenalcore.ArsenalData":
+            "public static native net.minecraft.nbt.CompoundTag view(net.minecraft.world.item.ItemStack s);",
+        "com.htl.taczaddon.skin.SkinSlot":
+            "public static native int kills(net.minecraft.world.item.ItemStack s);",
+        "com.htl.taczaddon.lib.client.MeshPass": "public static boolean active;",
+        "com.mojang.blaze3d.systems.RenderSystem": "public static native boolean isOnRenderThread();",
+        "com.tacz.guns.client.resource.GunDisplayInstance": "",
+        "com.tacz.guns.api.TimelessAPI": (
+            "public static native java.util.Optional<com.tacz.guns.client.resource.GunDisplayInstance>"
+            " getGunDisplay(net.minecraft.world.item.ItemStack s);"
+        ),
+        "com.tacz.guns.item.ModernKineticGunItem": "",
+    }
+    files = []
+    for key, body in declarations.items():
+        package, name = key.rsplit(".", 1)
+        parent = " extends net.minecraft.world.item.Item" if name == "ModernKineticGunItem" else ""
+        path = folder / (name + ".java")
+        path.write_text(f"package {package}; public class {name}{parent} {{ {body} }}\n", encoding="utf8")
+        files.append(path)
+    return files
 
 
 def prepare(source, wd):
@@ -109,10 +139,11 @@ def compile_patch(args, wd, client, raw):
     original = wd / "original.jar"
     original.write_bytes(raw)
     scripts = [ROOT / "patch" / (name + ".java")
-               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Weave")]
+               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt6Geometry", "Weave")]
     classes = build / "classes"
     subprocess.run([javac, "-proc:none", "-encoding", "UTF-8", "-source", "21", "-target", "21",
-                    "-cp", cp, "-d", classes, *scripts, shapes, api], cwd=wd, check=True)
+                    "-cp", cp, "-d", classes, *scripts, shapes, build / "Opt6Files.java", api,
+                    *effect_types(build)], cwd=wd, check=True)
     # Read the original mod strictly as data. It is not on the Java classpath.
     subprocess.run([java, "-Xmx192m", "-Xverify:all", "-cp", str(classes) + os.pathsep + cp,
                     "Weave", original], cwd=wd, check=True)
@@ -123,7 +154,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="上游原始交接 ZIP 或内层 mrpack")
     parser.add_argument("--jdk", type=Path, default=os.getenv("JAVA_HOME"), help="JDK 21 根目录")
-    parser.add_argument("--out", type=Path, default=Path("Opt5-out"), help="输出到新目录")
+    parser.add_argument("--out", type=Path, default=Path("Opt6-out"), help="输出到新目录")
     parser.add_argument("--jar-only", action="store_true", help="仅生成主 JAR")
     deps = parser.add_mutually_exclusive_group(required=True)
     deps.add_argument("--fetch-deps", action="store_true", help="下载并校验 5 项依赖")
@@ -131,12 +162,12 @@ def main():
     args = parser.parse_args()
     dest = args.out.absolute()
     require(not dest.exists() and not dest.is_symlink(), "输出目录已存在，请用 --out 指定新目录")
-    with tempfile.TemporaryDirectory(prefix="opt5-") as temp:
+    with tempfile.TemporaryDirectory(prefix="opt6-") as temp:
         wd = Path(temp).resolve()
         client, raw = prepare(args.source, wd)
         jar = compile_patch(args, wd, client, raw)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt5-") as stage:
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt6-") as stage:
             folder = Path(stage) / "result"
             (folder / "mods").mkdir(parents=True)
             (folder / JAR).write_bytes(jar)

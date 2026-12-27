@@ -18,6 +18,11 @@ public final class Opt5Bake {
         || Boolean.getBoolean("htltacz.disableOpt4") || Boolean.getBoolean("htltacz.stockMesh");
     private static final boolean DISTINCT = Boolean.getBoolean("htltacz.uniqueMeshes")
         || Boolean.getBoolean("htltacz.uniqueBakes");
+    private static final boolean FX_OFF = OFF || Boolean.getBoolean("htltacz.disableOpt6")
+        || Boolean.getBoolean("htltacz.stockFxNumbers");
+    static float fxNumber(JsonElement e) {
+        return FX_OFF ? e.getAsFloat() : number(e);
+    }
     private static final int SLOTS = 16384;
     private static volatile Pool live = new Pool();
     private Opt5Bake() {}

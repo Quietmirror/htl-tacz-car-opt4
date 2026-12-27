@@ -3,11 +3,34 @@ package com.htl.taczaddon.mixin;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.*;
 
-/** Only the opt5$ methods are copied into the existing configuration plugin. */
+/** Only the opt5$ and opt6$ methods are copied into the existing configuration plugin. */
 public final class Opt5Hook implements Opcodes {
     private static final String OWNER="com/example/taczmeshloader/core/PolyMesh";
     private static final String HELPER="com/htl/taczaddon/lib/client/Opt5Bake";
     private static final String CTOR="(Lcom/google/gson/JsonObject;FF[F)V";
+    public static void opt6$model(ClassNode type,String mixin) {
+        if (!"com.htl.taczaddon.mixin.Opt6ReaderMixin".equals(mixin)
+            || !"com/example/taczmeshloader/tacz/TaczPolyMeshGunModel".equals(type.name)
+            || Boolean.getBoolean("htltacz.disableOpt6") || Boolean.getBoolean("htltacz.disableOpt5")
+            || Boolean.getBoolean("htltacz.disableOpt4") || Boolean.getBoolean("htltacz.stockModelJson"))
+            return;
+        String id="Lnet/minecraft/resources/ResourceLocation;";
+        for (MethodNode m:type.methods) {
+            if (!"loadPolyMesh".equals(m.name) || !("("+id+")V").equals(m.desc)
+                    || (m.access&ACC_STATIC)!=0 || opt5$layout(m)!=1332808982743355816L) continue;
+            for (AbstractInsnNode op:m.instructions) {
+                if (op instanceof MethodInsnNode call && call.getOpcode()==INVOKESTATIC &&
+                    "com/google/gson/JsonParser".equals(call.owner) && "parseReader".equals(call.name)
+                    && "(Ljava/io/Reader;)Lcom/google/gson/JsonElement;".equals(call.desc)) {
+                    m.instructions.insertBefore(op,new VarInsnNode(ALOAD,1));
+                    call.owner="com/htl/taczaddon/lib/client/Opt6Geometry";
+                    call.name="parse";call.desc="(Ljava/io/Reader;"+id+")Lcom/google/gson/JsonElement;";
+                    m.maxStack=Math.max(m.maxStack,2);
+                    return;
+                }
+            }
+        }
+    }
 
     // Check the executable layout of the known 0.3.0 reader. Ignore debug metadata,
     // labels, and stack-map compression. No class loading during mixin preparation.
