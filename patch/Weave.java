@@ -59,7 +59,7 @@ public class Weave implements Opcodes {
             m.access=ACC_PRIVATE|ACC_STATIC;
             original.methods.add(m);copied++;
         }
-        check(copied==6,"expected hook methods");
+        check(copied==7,"expected hook methods");
         var layout=one(original,"opt$layout");
         int prev=0;
         for (var op:layout.instructions.toArray()) if (op instanceof MethodInsnNode mi &&
@@ -299,7 +299,7 @@ public class Weave implements Opcodes {
             optionalReader(z,"Opt6ReaderMixin","com.example.taczmeshloader.tacz.TaczPolyMeshGunModel");
             optionalReader(z,"Opt9AssetsMixin","com.tacz.guns.resource.manager.LazyJsonDataManager");
             for(String name:List.of(BAKE,BAKE+"$Pool",LIB+"Opt5Shapes",DISPLAY,
-                    LIB+"Opt7Effects",LIB+"Opt9Animation",LIB+"Opt11Spin",LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal",
+                    LIB+"Opt7Effects",LIB+"Opt9Animation",LIB+"Opt11Spin",LIB+"Opt13Mesh",LIB+"Opt6Files",LIB+"Opt6Geometry",LIB+"Opt6Geometry$Replay",LIB+"Opt6Geometry$Decimal",
                     LIB+"Opt6Geometry$Indices",LIB+"Opt6Geometry$Values",LIB+"Opt6Geometry$AsciiReplay")){
                 check(z.getEntry(name+".class")==null,"already exists");
                 emit(name,Files.readAllBytes(BIN.resolve(name+".class")));

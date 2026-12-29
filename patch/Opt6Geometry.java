@@ -1,6 +1,11 @@
 package com.htl.taczaddon.lib.client;
 
 import com.google.gson.*;
+import com.tacz.guns.resource.manager.LazyJsonDataManager;
+import com.tacz.guns.client.resource.ClientAssetsManager;
+import com.tacz.guns.client.resource.pojo.model.BedrockModelPOJO;
+import com.tacz.guns.client.resource.pojo.model.GeometryModelNew;
+import com.tacz.guns.client.resource.pojo.model.BonesItem;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -21,6 +26,8 @@ public final class Opt6Geometry {
     static final boolean FAST=COMPACT && !OFF
         && !Boolean.getBoolean("htltacz.disableOpt12") && !Boolean.getBoolean("htltacz.disableOpt11")
         && !Boolean.getBoolean("htltacz.disableOpt10") && !Boolean.getBoolean("htltacz.disableOpt9");
+    private static final boolean METADATA=FAST && !Boolean.getBoolean("htltacz.disableOpt13")
+        && !Boolean.getBoolean("htltacz.stockLazyJson");
     // Resolve known shot classes once on TaCZ's existing preload worker.
     // Loading is optional and does not execute the classes' initializers.
     private static final java.util.concurrent.atomic.AtomicBoolean NEED_SHOT_CLASSES =
@@ -75,13 +82,48 @@ public final class Opt6Geometry {
             return JsonParser.parseReader(input);
         Opt6Geometry spec=Opt6Files.lookup(id.getPath());
         if (spec==null) return JsonParser.parseReader(input);
-        try {return COMPACT ? spec.ascii(input,null) : spec.read(input);} catch(IOException e) {throw new JsonIOException(e);}
+        try {return COMPACT ? spec.ascii(input,null,false,null) : spec.read(input);} catch(IOException e) {throw new JsonIOException(e);}
     }
+    // This overload is paired with Opt13Mesh.construct at one checked call site.
+    // No partial tree is returned through the general-purpose JSON entry points.
+    public static Opt13Mesh parse(Reader reader,ResourceLocation id,Class<?> meshClass) {
+        Opt13Mesh batch=new Opt13Mesh();
+        Opt6Geometry spec=id!=null && "htl_arms".equals(id.getNamespace()) && Opt13Mesh.supports(meshClass)
+            ? Opt6Files.lookup(id.getPath()) : null;
+        try {
+            JsonElement tree=spec==null ? parse(reader,id) : spec.ascii(reader,null,false,batch);
+            batch.root=tree.getAsJsonObject();
+            return batch;
+        } catch(IOException e){throw new JsonIOException(e);}
+    }
+
     // TaCZ also reads these files via its lazy resource manager. Only replace
     // the built-in JsonElement adapter for a verified Arsenal model or animation.
     // Preserve GsonHelper's own leniency, EOF handling and errors on fallback.
     public static Object lazy(Gson gson,Reader input,Class<?> type,boolean lenient,ResourceLocation id)
             throws IOException {
+        return lazy(gson,input,type,lenient,id,null,null);
+    }
+    // TaCZ deserializes BedrockModelPOJO using its stock reflective adapter.
+    // It does not bind the four numeric arrays consumed by the separate mesh loader.
+    private static boolean metadata(Gson gson,Object owner,Class<?> target) {
+        if(!METADATA || owner==null || target==null)return false;
+        try {
+            if(target!=BedrockModelPOJO.class || owner.getClass()!=LazyJsonDataManager.class ||
+                    gson!=ClientAssetsManager.GSON)return false;
+            return stock(gson,target,3) && stock(gson,GeometryModelNew.class,2)
+                && stock(gson,BonesItem.class,6);
+        } catch (RuntimeException | LinkageError unsupported) {
+            return false;
+        }
+    }
+    private static boolean stock(Gson gson,Class<?> type,int fields) {
+        if(type.getSuperclass()!=Object.class || type.getDeclaredFields().length!=fields)return false;
+        return gson.getAdapter(type).getClass().getName().startsWith(
+            "com.google.gson.internal.bind.ReflectiveTypeAdapterFactory$");
+    }
+    public static Object lazy(Gson gson,Reader input,Class<?> type,boolean lenient,ResourceLocation id,
+                              Object owner,Class<?> target) throws IOException {
         if (OFF || !COMPACT || gson==null || type!=JsonElement.class || !lenient || id==null ||
                 !"htl_arms".equals(id.getNamespace()))
             return net.minecraft.util.GsonHelper.fromJson(gson,input,type,lenient);
@@ -89,14 +131,14 @@ public final class Opt6Geometry {
         Opt6Geometry spec=Opt6Files.lookup(path);
         if(spec==null && ANIMATION && path.startsWith("animations/"))spec=Opt6Files.animation(path);
         if(spec==null)return net.minecraft.util.GsonHelper.fromJson(gson,input,type,lenient);
-        return spec.ascii(input,gson);
+        return spec.ascii(input,gson,spec.segments!=null && metadata(gson,owner,target),null);
     }
     private static JsonElement replay(Gson gson,Reader data) {
         return gson==null ? JsonParser.parseReader(data)
             : net.minecraft.util.GsonHelper.fromJson(gson,data,JsonElement.class,true);
     }
 
-    private JsonElement ascii(Reader source,Gson fallback) throws IOException {
+    private JsonElement ascii(Reader source,Gson fallback,boolean metadataOnly,Opt13Mesh batch) throws IOException {
         // A loaded resource may be replaced by a custom resource. Buffer ASCII
         // characters compactly and replay all consumed input on any mismatch.
         byte[] data=new byte[size];
@@ -115,13 +157,15 @@ public final class Opt6Geometry {
         // The byte[] overload is specialized from the char[] decoder by build.py.
         if(extra<0 && verified(data)) {
             try {
-                JsonElement result=segments==null ? Opt9Animation.read(data) : assemble(data);
+                if(batch!=null){batch.data=data;batch.sections=segments;}
+                JsonElement result=segments==null ? Opt9Animation.read(data) : assemble(data,metadataOnly,batch);
                 if(fallback==null && segments!=null)prepareShotClasses();
                 return result;
             } catch(RuntimeException unsupported) {
                 // A different Gson implementation may reject a sized shape.
             }
         }
+        if(batch!=null)batch.clear();
         return replay(fallback,new AsciiReplay(data,length,scratch,Math.max(extra,0),extra<0?Reader.nullReader():source));
     }
     private boolean verified(byte[] data) {
@@ -143,7 +187,7 @@ public final class Opt6Geometry {
         }
         if(length>size)return JsonParser.parseReader(new Replay(data,length,source));
         if(length==size && verified(data)) {
-            try {return assemble(data);} catch(RuntimeException unsupported) {
+            try {return assemble(data,false,null);} catch(RuntimeException unsupported) {
                 // A different Gson implementation may reject a sized shape.
             }
         }
@@ -197,8 +241,18 @@ public final class Opt6Geometry {
             return tokens[k]=new JsonPrimitive(new Decimal(magnitude,signedScale));
         }
     }
+    static void restore(JsonObject mesh,byte[] data,int[] spans,int k) {
+        Values values=new Values(12);
+        for(int end=k+12;k<end;k+=3){
+            int field=spans[k+2]&3,count=spans[k+2]>>>2;
+            mesh.add(NAMES[field],field==0
+                ? faces(data,Indices.TOKENS,spans[k],spans[k+1],count)
+                : vectors(data,values,spans[k],spans[k+1],count,field==3?2:3));
+        }
+    }
+
     // BEGIN MODEL HEADER
-    private JsonElement assemble(char[] data) {
+    private JsonElement assemble(char[] data,boolean metadataOnly,Opt13Mesh batch) {
         int remaining=size;
         for(int i=0;i<segments.length;i+=3)remaining-=segments[i+1]-segments[i]-2;
         char[] skeleton=new char[remaining];
@@ -211,6 +265,9 @@ public final class Opt6Geometry {
         }
         System.arraycopy(data,src,skeleton,dst,size-src);
         JsonElement result=JsonParser.parseReader(new CharArrayReader(skeleton));
+        // Reuse the existing header only for the POJO sink. Regular Gson reads,
+        // the renderer and unverifiable resources retain their full arrays.
+        if(metadataOnly)return result;
         JsonArray bones=result.getAsJsonObject().getAsJsonArray("minecraft:geometry")
             .get(0).getAsJsonObject().getAsJsonArray("bones");
         JsonPrimitive[] pool=FAST ? Indices.TOKENS : new JsonPrimitive[indexLimit];
@@ -220,6 +277,7 @@ public final class Opt6Geometry {
             JsonObject bone=value.getAsJsonObject();
             if(!bone.has("poly_mesh"))continue;
             JsonObject mesh=bone.getAsJsonObject("poly_mesh");
+            if(batch!=null && batch.defer(mesh,k)){k+=12;continue;}
             for(int part=0;part<4;part++,k+=3){
                 int field=segments[k+2]&3, count=segments[k+2]>>>2;
                 String name=NAMES[field];
@@ -246,11 +304,13 @@ public final class Opt6Geometry {
             double d=(double)value/POW10[Math.abs(scale)];
             return scale<0?-d:d;
         }
-        @Override public float floatValue(){
-            double d=doubleValue();
+        @Override public float floatValue(){return asFloat(value,scale);}
+        static float asFloat(long value,int scale){
+            double d=(double)value/POW10[Math.abs(scale)];
+            if(scale<0)d=-d;
             // A binary64 midpoint can produce double rounding. Defer to the JDK.
             if((Double.doubleToRawLongBits(d)&0x1fffffffL)==0x10000000L)
-                return Float.parseFloat(toString());
+                return Float.parseFloat(new Decimal(value,scale).toString());
             return (float)d;
         }
         @Override public long longValue(){return (scale<0?-value:value)/POW10[Math.abs(scale)];}

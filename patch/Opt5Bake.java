@@ -24,7 +24,7 @@ public final class Opt5Bake {
         return FX_OFF ? e.getAsFloat() : number(e);
     }
     private static final int SLOTS = 16384;
-    private static volatile Pool live = new Pool();
+    static volatile Pool live = new Pool();
     private Opt5Bake() {}
 
     // No strong references to geometry, worlds, render buffers or JSON.
@@ -92,7 +92,26 @@ public final class Opt5Bake {
         if ((Double.doubleToRawLongBits(q)&0x1fffffffL)==0x10000000L) return n.floatValue();
         return (float)(negative?-q:q);
     }
+    static boolean known(int faces,int p,int n,int t,float w,float h,float[] pivot) {
+        if(pivot==null || pivot.length!=3 || !(w>0) || !(h>0) || !Float.isFinite(w) || !Float.isFinite(h)
+                || faces<32 || faces>65536 || p<1 || n<1 || t<1 || p>262144 || n>262144 || t>262144)
+            return false;
+        long shape=((faces*1000003L+p)*1000003L+n)*1000003L+t;
+        shape=append(append(shape,w),h);
+        for(float f:pivot)shape=append(shape,f);
+        return Opt5Shapes.contains(shape);
+    }
+    static float[][] share(Pool pool,float[][] a) {
+        if(a!=null && !DISTINCT){
+            for(int j=0;j<8;j++)a[j]=pool.share(j,a[j]);
+        }
+        return a;
+    }
     public static float[][] bake(JsonObject mesh,float w,float h,float[] pivot) {
+        if(!OFF && mesh!=null && Opt6Geometry.FAST){
+            float[][] mapped=Opt13Mesh.consume(mesh,w,h,pivot);
+            if(mapped!=null)return mapped;
+        }
         if (OFF || mesh==null || pivot==null || pivot.length!=3 || !(w>0) || !(h>0)
             || !Float.isFinite(w) || !Float.isFinite(h) || mesh.has("htl_wing_v1")
             || mesh.size()!=5 || !mesh.has("normalized_uvs")) return null;
@@ -105,11 +124,7 @@ public final class Opt5Bake {
             JsonArray coords=mesh.getAsJsonArray("uvs");
             if (vertices==null || normals==null || coords==null) return null;
             int p=vertices.size(), n=normals.size(), t=coords.size();
-            if (p<1 || n<1 || t<1 || p>262144 || n>262144 || t>262144) return null;
-            long shape=((faces.size()*1000003L+p)*1000003L+n)*1000003L+t;
-            shape=append(append(shape,w),h);
-            for (float f:pivot) shape=append(shape,f);
-            if (!Opt5Shapes.contains(shape)) return null;
+            if (!known(faces.size(),p,n,t,w,h,pivot)) return null;
 
             int count=3*p+3*n+2*t;
             Pool pool=live;
@@ -117,10 +132,7 @@ public final class Opt5Bake {
             if (temp==null || temp.length<count) temp=new float[count];
             try {
                 float[][] a=decode(vertices,normals,coords,faces,pivot,temp);
-                if (a!=null && !DISTINCT) {
-                    for(int j=0; j<8; j++) a[j]=pool.share(j,a[j]);
-                }
-                return a;
+                return share(pool,a);
             } finally {
                 if (temp.length<=262144) pool.free.compareAndSet(null,temp);
             }

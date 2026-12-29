@@ -19,6 +19,11 @@ public final class Opt5Hook implements Opcodes {
         String desc="(Lcom/google/gson/Gson;Ljava/io/Reader;Ljava/lang/Class;Z)Ljava/lang/Object;";
         if ("com/tacz/guns/resource/manager/LazyJsonDataManager".equals(type.name)
             && !Boolean.getBoolean("htltacz.stockLazyJson")) {
+            boolean model=false;
+            for(FieldNode f:type.fields){
+                if("dataClass".equals(f.name) && "Ljava/lang/Class;".equals(f.desc)
+                        && (f.access&(ACC_STATIC|ACC_FINAL))==ACC_FINAL)model=true;
+            }
             for (MethodNode m:type.methods) {
                 if (!"readResourceElement".equals(m.name) || (m.access&ACC_STATIC)!=0 ||
                     !("(Lnet/minecraft/server/packs/resources/ResourceManager;"+id+")Lcom/google/gson/JsonElement;").equals(m.desc) ||
@@ -32,6 +37,18 @@ public final class Opt5Hook implements Opcodes {
                         call.name="lazy";
                         call.desc="(Lcom/google/gson/Gson;Ljava/io/Reader;Ljava/lang/Class;Z"+id+")Ljava/lang/Object;";
                         m.maxStack=Math.max(m.maxStack,5);
+                        // Pass the real manager and declared target only on a known layout.
+                        // Subclasses and other data types keep the complete reader.
+                        if(model && !Boolean.getBoolean("htltacz.disableOpt13")){
+                            var extra=new InsnList();
+                            extra.add(new VarInsnNode(ALOAD,0));
+                            extra.add(new VarInsnNode(ALOAD,0));
+                            extra.add(new FieldInsnNode(GETFIELD,type.name,"dataClass","Ljava/lang/Class;"));
+                            m.instructions.insertBefore(op,extra);
+                            call.desc="(Lcom/google/gson/Gson;Ljava/io/Reader;Ljava/lang/Class;Z"+id+
+                                "Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;";
+                            m.maxStack=Math.max(m.maxStack,7);
+                        }
                         return;
                     }
                 }
@@ -57,10 +74,47 @@ public final class Opt5Hook implements Opcodes {
                     call.owner="com/htl/taczaddon/lib/client/Opt6Geometry";
                     call.name="parse";call.desc="(Ljava/io/Reader;"+id+")Lcom/google/gson/JsonElement;";
                     m.maxStack=Math.max(m.maxStack,2);
+                    opt5$batch(m,call);
                     return;
                 }
             }
         }
+    }
+
+    // Retain the original order of parsing, adapter creation and construction.
+    // Only replace a paired parse / single-use model constructor in loader 0.3.0.
+    private static void opt5$batch(MethodNode m,MethodInsnNode reader) {
+        for(int ver=4;ver<=13;ver++)if(Boolean.getBoolean("htltacz.disableOpt"+ver))return;
+        if(Boolean.getBoolean("htltacz.stockMesh") || Boolean.getBoolean("htltacz.wideModelText") ||
+                Boolean.getBoolean("htltacz.fullMeshJson"))return;
+        String model="com/example/taczmeshloader/core/PolyMeshModel";
+        String bone="Lcom/example/taczmeshloader/api/IPolyMeshBone;";
+        String batch="com/htl/taczaddon/lib/client/Opt13Mesh";
+        if(!(opt5$next(reader) instanceof MethodInsnNode cast) || cast.getOpcode()!=INVOKEVIRTUAL ||
+            !"com/google/gson/JsonElement".equals(cast.owner) || !"getAsJsonObject".equals(cast.name) ||
+            !"()Lcom/google/gson/JsonObject;".equals(cast.desc))return;
+        if(!(opt5$next(cast) instanceof VarInsnNode store) || store.getOpcode()!=ASTORE || store.var!=4)return;
+        AbstractInsnNode node=opt5$next(store);
+        for(int i=0;i<6 && node!=null;i++)node=opt5$next(node);
+        if(!(node instanceof TypeInsnNode create) || create.getOpcode()!=NEW || !model.equals(create.desc))return;
+        var dup=opt5$next(create);
+        if(dup==null || dup.getOpcode()!=DUP)return;
+        if(!(opt5$next(dup) instanceof VarInsnNode arg) || arg.getOpcode()!=ALOAD || arg.var!=5)return;
+        if(!(opt5$next(arg) instanceof VarInsnNode value) || value.getOpcode()!=ALOAD || value.var!=4)return;
+        if(!(opt5$next(value) instanceof MethodInsnNode ctor) || ctor.getOpcode()!=INVOKESPECIAL ||
+            !"<init>".equals(ctor.name) || !model.equals(ctor.owner) ||
+            !("("+bone+"Lcom/google/gson/JsonObject;)V").equals(ctor.desc))return;
+        m.instructions.insertBefore(reader,new LdcInsnNode(org.objectweb.asm.Type.getObjectType(OWNER)));
+        reader.desc="(Ljava/io/Reader;Lnet/minecraft/resources/ResourceLocation;Ljava/lang/Class;)L"+batch+";";
+        m.instructions.remove(cast);
+        m.instructions.remove(create);
+        m.instructions.remove(dup);
+        m.instructions.set(ctor,new MethodInsnNode(INVOKESTATIC,batch,"construct",
+            "("+bone+"L"+batch+";)L"+model+";",false));
+        if(m.localVariables!=null)for(var v:m.localVariables){
+            if(v.index==4 && "Lcom/google/gson/JsonObject;".equals(v.desc))v.desc="L"+batch+";";
+        }
+        m.maxStack=Math.max(m.maxStack,3);
     }
 
     // Check the executable layout of the known 0.3.0 reader. Ignore debug metadata,
@@ -176,5 +230,9 @@ public final class Opt5Hook implements Opcodes {
         w.add(new FrameNode(expanded?F_NEW:F_FULL,locals.length,locals,0,null));
         ctor.instructions.insert(split,w);
         ctor.maxStack=Math.max(ctor.maxStack,4);
+        if(!Boolean.getBoolean("htltacz.disableOpt13") && !Boolean.getBoolean("htltacz.fullMeshJson")){
+            type.fields.add(new FieldNode(ACC_PRIVATE|ACC_STATIC|ACC_FINAL|ACC_SYNTHETIC,
+                "htl$opt13Direct","Z",null,1));
+        }
     }
 }

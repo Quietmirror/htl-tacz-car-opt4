@@ -1,4 +1,4 @@
-"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt12。"""
+"""使用上游 0.1.16 交接 ZIP 或原版客户端 mrpack 构建本地 Opt13。"""
 import argparse
 from hashlib import file_digest
 import os
@@ -51,7 +51,16 @@ def effect_types(folder):
         "com.htl.taczaddon.lib.client.MeshPass": "public static boolean active;",
         "com.mojang.blaze3d.systems.RenderSystem": "public static native boolean isOnRenderThread();",
         "com.htl.taczaddon.arms.Peacekeeper": "public static native boolean is(net.minecraft.world.item.ItemStack s);",
+        "com.example.taczmeshloader.api.IPolyMeshBone": "",
+        "com.example.taczmeshloader.core.PolyMeshModel":
+            "public PolyMeshModel(com.example.taczmeshloader.api.IPolyMeshBone bone, com.google.gson.JsonObject json){}",
         "com.tacz.guns.client.resource.GunDisplayInstance": "",
+        "com.tacz.guns.resource.manager.LazyJsonDataManager": "",
+        "com.tacz.guns.client.resource.ClientAssetsManager":
+            "public static final com.google.gson.Gson GSON = null;",
+        "com.tacz.guns.client.resource.pojo.model.BedrockModelPOJO": "",
+        "com.tacz.guns.client.resource.pojo.model.GeometryModelNew": "",
+        "com.tacz.guns.client.resource.pojo.model.BonesItem": "",
         "com.tacz.guns.api.TimelessAPI": (
             "public static native java.util.Optional<com.tacz.guns.client.resource.GunDisplayInstance>"
             " getGunDisplay(net.minecraft.world.item.ItemStack s);"
@@ -167,7 +176,7 @@ def compile_patch(args, wd, client, raw):
     original = wd / "original.jar"
     original.write_bytes(raw)
     scripts = [ROOT / "patch" / (name + ".java")
-               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt7Effects", "Opt9Animation", "Opt11Spin", "Weave")]
+               for name in ("Opt5Bake", "Opt5Hook", "Opt5Plan", "Opt6Display", "Opt7Effects", "Opt9Animation", "Opt11Spin", "Opt13Mesh", "Weave")]
     scripts.append(model_reader(build))
     classes = build / "classes"
     subprocess.run([javac, "-proc:none", "-encoding", "UTF-8", "-source", "21", "-target", "21",
@@ -183,7 +192,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="上游原始交接 ZIP 或内层 mrpack")
     parser.add_argument("--jdk", type=Path, default=os.getenv("JAVA_HOME"), help="JDK 21 根目录")
-    parser.add_argument("--out", type=Path, default=Path("Opt12-out"), help="输出到新目录")
+    parser.add_argument("--out", type=Path, default=Path("Opt13-out"), help="输出到新目录")
     parser.add_argument("--jar-only", action="store_true", help="仅生成主 JAR")
     deps = parser.add_mutually_exclusive_group(required=True)
     deps.add_argument("--fetch-deps", action="store_true", help="下载并校验 5 项依赖")
@@ -191,12 +200,12 @@ def main():
     args = parser.parse_args()
     dest = args.out.absolute()
     require(not dest.exists() and not dest.is_symlink(), "输出目录已存在，请用 --out 指定新目录")
-    with tempfile.TemporaryDirectory(prefix="opt10-") as temp:
+    with tempfile.TemporaryDirectory(prefix="opt13-") as temp:
         wd = Path(temp).resolve()
         client, raw = prepare(args.source, wd)
         jar = compile_patch(args, wd, client, raw)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt10-") as stage:
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".opt13-") as stage:
             folder = Path(stage) / "result"
             (folder / "mods").mkdir(parents=True)
             (folder / JAR).write_bytes(jar)
